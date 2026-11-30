@@ -1,0 +1,103 @@
+//! Slideshow generator: 320x240 slides for songs, notices and the station, encoded as JPEG within a
+//! byte limit (receivers take up to 50 kB; less PAD means a smaller limit so a slide goes out in time).
+
+pub mod draw;
+#[cfg(feature = "house")]
+// the file is kept outside the repository: the formatter must not look for it
+#[rustfmt::skip]
+mod house;
+pub mod icons;
+pub mod looks;
+pub mod notices;
+pub mod styles;
+pub mod template;
+pub mod text;
+
+use image::RgbImage;
+
+pub use looks::{Extra, LOOKS};
+pub use notices::NOTICE_LOOKS;
+pub use styles::{all_looks, notice, parse_color, silence, song, song_with, station, Assets, Style};
+pub use text::PAIRS;
+
+pub const W: u32 = 320;
+pub const H: u32 = 240;
+
+fn jpeg(img: &RgbImage, quality: u8, full_chroma: bool) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    let mut enc = jpeg_encoder::Encoder::new(&mut buf, quality);
+    enc.set_sampling_factor(if full_chroma { jpeg_encoder::SamplingFactor::R_4_4_4 } else { jpeg_encoder::SamplingFactor::R_4_2_0 });
+    enc.set_optimized_huffman_tables(true);
+    enc.encode(img.as_raw(), img.width() as u16, img.height() as u16, jpeg_encoder::ColorType::Rgb).ok()?;
+    Some(buf)
+}
+
+/// Baseline JPEG no larger than `max_bytes`: full chroma (thin coloured logo lines stay sharp) from
+/// quality 90 down to 60, then 4:2:0 from 70 down to 20; the smallest one if nothing fits.
+pub fn encode_jpeg(img: &RgbImage, max_bytes: usize) -> Vec<u8> {
+    let mut smallest: Option<Vec<u8>> = None;
+    let tries = (60..=90).rev().step_by(5).map(|q| (q, true)).chain((20..=70).rev().step_by(5).map(|q| (q, false)));
+    for (q, full) in tries {
+        if let Some(b) = jpeg(img, q, full) {
+            if b.len() <= max_bytes {
+                return b;
+            }
+            if smallest.as_ref().is_none_or(|s| b.len() < s.len()) {
+                smallest = Some(b);
+            }
+        }
+    }
+    smallest.unwrap_or_default()
+}
+
+/// Byte limit for a slide to go out in about `seconds` with this PAD (bytes per 24 ms superframe AU at
+/// ~42 AUs/s, minus the share of the label), never more than 50 kB.
+pub fn slide_budget(pad_len: usize, seconds: f32) -> usize {
+    let per_s = pad_len.saturating_sub(4) as f32 * 41.7 * 0.8;
+    ((per_s * seconds) as usize).clamp(4_000, 50_000)
+}
+
+/// Decode a cover / logo (JPEG or PNG) to RGB.
+pub fn load_rgb(bytes: &[u8]) -> Option<RgbImage> {
+    image::load_from_memory(bytes).ok().map(|i| i.to_rgb8())
+}
+
+pub fn load_rgba(bytes: &[u8]) -> Option<image::RgbaImage> {
+    image::load_from_memory(bytes).ok().map(|i| i.to_rgba8())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_every_look_within_budget() {
+        let cover = RgbImage::from_fn(500, 500, |x, y| image::Rgb([(x / 2) as u8, (y / 2) as u8, 140]));
+        let assets = Assets::default();
+        let extra = Extra { next: Some(("Next Artist".into(), "Next Song".into())), recent: vec![cover.clone(); 3], clock: Some(("14:27".into(), "30.11.2026".into())), station: "Radio".into() };
+        for (kind, _, _) in LOOKS {
+            for at in ["", "top", "bottom", "off"] {
+                let st = Style { kind: kind.into(), logo_at: at.into(), ..Default::default() };
+                for (artist, c) in [("An Artist With Ąę", Some(&cover)), ("", None)] {
+                    let img = song_with(&st, &assets, artist, "A song title that is rather long, to wrap", c, &extra);
+                    assert_eq!(img.dimensions(), (W, H));
+                    let j = encode_jpeg(&img, 30_000);
+                    assert!(j.len() <= 30_000 && j.starts_with(&[0xFF, 0xD8]), "{kind}: {} bytes", j.len());
+                }
+                assert_eq!(station(&st, &assets, "A line", &extra).dimensions(), (W, H));
+            }
+        }
+        let st = Style::default();
+        for icon in icons::ICONS.iter().map(|i| Some(i.to_string())).chain([None]) {
+            let n = dabforge_config::Notice { label: "Stay in touch".into(), headline: "How do you hear us?".into(), big: "123 456 789".into(), icon, ..Default::default() };
+            assert_eq!(notice(&st, &assets, &n).dimensions(), (W, H));
+        }
+        for style in ["", "notice"] {
+            let t = template::starter(style);
+            let lines: Vec<String> = ["A", "B", "C", "D", "E"].iter().map(|s| s.to_string()).collect();
+            let d = template::Data { artist: "Artist", title: "Title", label: "NOW", station: "Radio", lines: &lines };
+            let img = template::render(&t, &assets, &d, Some(&cover));
+            assert_eq!(img.dimensions(), (W, H));
+        }
+    }
+}

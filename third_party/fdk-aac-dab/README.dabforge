@@ -1,0 +1,4 @@
+fdk-aac with DAB+ superframes (AOT_DABPLUS_*, TT_DABPLUS), the encoder parts of the copy in
+ODR-AudioEnc (github.com/Opendigitalradio/ODR-AudioEnc, fdk-aac/, commit 20d3b59). Licence: NOTICE
+(the Fraunhofer FDK AAC licence). The permission to combine it with DABforge: LICENSE-EXCEPTION.txt
+at the top of the repository.

@@ -1,0 +1,18 @@
+# DABforge in a container: the muxes, the encoders and the web UI.
+#
+#   sudo docker compose run --rm dabforge init /data/dabforge.toml   # once: the first config, shows the password
+#   sudo docker compose up -d
+#
+# The network of the host is used, so the web UI is on port 9090 and the outputs listen on the
+# ports the config names, as on a machine without Docker. The config and what the program keeps
+# are in ./data. A new version: sudo docker compose pull && sudo docker compose up -d (the muxes
+# are interrupted for a few seconds).
+services:
+  dabforge:
+    image: ghcr.io/techkrzysiek/dabforge:latest
+    container_name: dabforge
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./data:/data
+    command: run /data/dabforge.toml

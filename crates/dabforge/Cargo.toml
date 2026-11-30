@@ -1,0 +1,46 @@
+[package]
+name = "dabforge"
+description = "DAB+ multiplexer, encoders and station exchange"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+dabforge-config.workspace = true
+dabforge-odr.workspace = true
+axum.workspace = true
+dabforge-monitor.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+dabforge-content.workspace = true
+dabforge-pad.workspace = true
+dabforge-sls.workspace = true
+parking_lot.workspace = true
+dabforge-mux.workspace = true
+dabforge-audio.workspace = true
+dabforge-fdk.workspace = true
+dabforge-exchange.workspace = true
+dabforge-bridge.workspace = true
+magicdab-dab.workspace = true
+magicdab-codecs.workspace = true
+toml.workspace = true
+bcrypt = "0.15"
+getrandom = "0.2"
+sha2 = "0.10"
+# the signature of a release, and its packed program
+ring = "0.17"
+flate2 = "1"
+tokio-tungstenite = { version = "0.29", features = ["connect"] }
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[features]
+# see dabforge-sls
+house = ["dabforge-sls/house", "dabforge-odr/house"]

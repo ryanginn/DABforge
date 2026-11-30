@@ -1,0 +1,151 @@
+export type ServiceState = 'starting' | 'ok' | 'unstable' | 'silence' | 'no_data'
+
+export interface SlideInfo {
+  name: string
+  mime: string
+  bytes: number
+  at: number
+}
+
+export interface LiveSubchannel {
+  id: number
+  start: number
+  size: number
+  bitrate: number
+  protection: string
+  audio: boolean
+  services: string[]
+}
+
+export interface LiveService {
+  sid: number
+  label: string
+  shortLabel: string
+  pty: number | null
+  kind: 'DAB+' | 'DAB' | 'data'
+  subch: number | null
+  bitrate: number
+  protection: string
+  audioFormat: string | null
+  state: ServiceState
+  dls: string | null
+  dlPlus: [string, string][]
+  itemRunning: boolean
+  itemToggle: boolean
+  dlsAt: number | null
+  slide: SlideInfo | null
+  slides: number
+  dataObjects: number
+  levelDb: number | null
+  peakDb: number | null
+  silentS: number
+  auOk: number
+  auErrors: number
+  rsUncorrectable: number
+  superframes: number
+}
+
+export interface MuxView {
+  id: string
+  edi: string
+  connected: boolean
+  connectedSince: number | null
+  lastError: string | null
+  bytes: number
+  frames: number
+  droppedFrames: number
+  lastFrame: number | null
+  synced: boolean
+  fibErrorRate: number
+  eid: number | null
+  ecc: number | null
+  label: string
+  shortLabel: string
+  usedCu: number
+  subchannels: LiveSubchannel[]
+  services: LiveService[]
+  onAir: boolean
+  diff: string[]
+  configMux: string | null
+  plannedCu: number | null
+  previewUrl: string | null
+  /** watched because it runs here, not because the config names it */
+  own: boolean
+}
+
+export interface StateView {
+  version: string
+  muxes: MuxView[]
+}
+
+export interface OutputView {
+  source: string
+  output: string
+  padSocket: string
+  artist: string
+  title: string
+  label: string
+  labelRunning: boolean
+  slideKind: string
+  slideBytes: number
+  coverFound: boolean
+  /** why the station's own text does not come */
+  textError?: string | null
+  /** the texts read from the texts file now */
+  fileTexts?: string[]
+}
+
+export interface SubView {
+  id: string
+  subchId: number
+  frames: number
+  underruns: number
+  buffered: number
+  level: [number, number]
+}
+
+export interface ServiceView {
+  id: string
+  sid: number
+  label: string
+  enabled: boolean
+  signalled: boolean
+  reason: string | null
+  noAudioS: number | null
+  hideWhenSilentS: number | null
+}
+
+export interface MuxStats {
+  id: string
+  services: ServiceView[]
+  frames: number
+  late: number
+  subs: SubView[]
+  /** who takes a TCP output now */
+  clients: { addr: string; output: string; forS: number; bytes: number }[]
+  /** the silence guard holds the outputs since then (seconds since 1970), waiting for these stations */
+  held?: { since: number; sources: string[]; startAfterS: number }
+}
+
+export interface SourceStats {
+  id: string
+  connected: boolean
+  url: string
+  codec: string
+  error: string | null
+  fillMs: number
+  levelDb: number | null
+  peakDb: number | null
+  silentS: number
+  noiseS: number
+  lufsM: number | null
+  lufsS: number | null
+  lufsI: number | null
+  truePeakDb: number | null
+  title: string | null
+  superframes: number
+  reconnects: number
+  /** the delay behind the live edge that is kept, and how often it ran dry */
+  delayMs?: number
+  underruns?: number
+}

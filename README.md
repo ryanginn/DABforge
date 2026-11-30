@@ -1,0 +1,159 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/dabforge-logo-dark.svg">
+    <img src="assets/logo/dabforge-logo-light.svg" alt="DABforge" height="84">
+  </picture>
+</p>
+
+# DABforge
+
+A DAB+ head-end in one program: it takes the streams of your stations, encodes them, makes their
+radio text and slides, builds the multiplexes and sends them to your modulators. One binary or one
+container, a web UI for everything, nothing else to install.
+
+<p>
+  <a href="#install"><img alt="Install on Linux (x64, arm64)" src="https://img.shields.io/badge/Linux_x64,_arm64-install-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/techkrzysiek/dabforge/pkgs/container/dabforge"><img alt="Docker image" src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white"></a>
+  <a href="https://github.com/techkrzysiek/dabforge/releases/latest"><img alt="Releases" src="https://img.shields.io/badge/Releases-download-FF7A1A?style=for-the-badge"></a>
+  <a href="docs/CONFIG.md"><img alt="The config, key by key" src="https://img.shields.io/badge/Config-reference-3B4252?style=for-the-badge"></a>
+</p>
+
+![A station: how radios list it, its stream, and next to it what listeners see, decoded from the mux as a radio gets it](docs/screenshots/station.png)
+
+| A mux | The looks of the song slide |
+|---|---|
+| ![A mux: its capacity units and the stations it carries, each with its bitrate and protection](docs/screenshots/mux.png) | ![Sixteen looks of the song slide, drawn with the station's logo and the cover of the song on air](docs/screenshots/looks.png) |
+
+![All stations with their level, the text on air, the slide on air and the muxes that carry them](docs/screenshots/stations.png)
+
+## What it does
+
+- **Stations**: a stream (MP3, AAC or lossless FLAC) with backup streams that take over when it
+  fails, song titles from the stream or your playout, radio text with DL Plus, slides in sixteen
+  looks drawn with your logo and the cover of the song, notices in six looks, a slide for silence,
+  a logo for the programme guide.
+- **Muxes**: any number, a station on several with its own bitrate and protection, a capacity map,
+  linking (FM and other muxes) made from what you enter once at the station, announcements, the
+  programme guide (SPI) with logos made by itself or looked up through RadioDNS, Journaline news.
+- **Variables in the texts**: `{channel}`, `{mux}`, `{bitrate}` and others in a radio text or on
+  a notice stand for the mux the station is on, so one station says the right channel on each of
+  its muxes.
+- **Changes while it runs**: a saved change is applied without a restart. What you did not touch
+  plays on without a gap; a mux that gets or loses a station tells radios six seconds ahead and
+  moves to it (multiplex reconfiguration, EN 300 401 clause 6.5).
+- **Outputs**: EDI over TCP and UDP (in fragments with Reed-Solomon for links that lose packets),
+  ETI over ZeroMQ and TCP, time stamps for a single-frequency network.
+- **Exchange**: your stations on other operators' muxes and theirs on yours, over EDI or ZeroMQ as
+  every multiplexer reads them; a station can be cut out of the EDI of a partner's whole mux.
+- **Monitoring**: every mux is decoded as a radio does it; alerts to Telegram, Slack and Discord;
+  a receiver in the browser ([MagicDAB](https://github.com/techkrzysiek/MagicDAB)) to hear and see
+  what is on air.
+- **Bridge** for a transmitter site: EDI in over a link that loses packets, ETI over ZeroMQ out.
+- **Import** of an existing ODR-DabMux setup.
+
+Beside it, in `odr-dabmux/`: **ODR-DabMux with multiplex reconfiguration without a restart**, for
+those who keep running ODR-DabMux (see [below](#odr-dabmux-with-reconfiguration)).
+
+## One program in place of many
+
+A DAB+ head-end is usually an audio encoder and a PAD encoder for every station, a multiplexer, and
+scripts around them for the song titles, the slides and the programme guide. DABforge is all of
+that in one process with one config. It speaks what the others speak (EDI, ETI, ZeroMQ), so it
+stands in front of the same modulators (ODR-DabMod, EasyDAB) and next to the tools you have: an
+encoder of yours can still feed a mux, and `dabforge import` reads an ODR-DabMux setup with the
+compose file of its encoders.
+
+## Install
+
+On a Linux machine with systemd (x86_64 or aarch64; Debian 12, Ubuntu 24.04 or later):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/techkrzysiek/dabforge/main/install.sh | sudo sh
+```
+
+It puts the program in `/opt/dabforge`, writes a first config with an administrator's password
+(shown once) into `/var/lib/dabforge` and starts the service; the web UI is on port 9090. Run it
+again to update or repair; `--uninstall` and `--purge` remove it. Only the bridge for a transmitter
+site: add `--bridge` (see [docs/BRIDGE.md](docs/BRIDGE.md)). The release is signed: the script and
+the program check the signature before anything is installed, and the web UI says when a newer
+version is out.
+
+Or the container, with Docker Compose ([docker-compose.yml](docker-compose.yml)):
+
+```sh
+sudo mkdir -p /opt/dabforge && cd /opt/dabforge
+sudo curl -fsSLO https://raw.githubusercontent.com/techkrzysiek/dabforge/main/docker-compose.yml
+sudo docker compose run --rm dabforge init /data/dabforge.toml
+sudo docker compose up -d
+```
+
+The third line writes the first config into `/opt/dabforge/data` and shows the administrator's
+password once. The container uses the network of the host: the web UI is on port 9090 and the
+outputs listen on the ports the config names. A new version:
+`sudo docker compose pull && sudo docker compose up -d` (the muxes are interrupted for a few seconds).
+
+## First steps
+
+1. Open `http://<the machine>:9090` and log in with the password from the install.
+2. **Stations** > *Add a station*: its name and its stream. The page shows the level of the stream
+   and, once the station is on a mux, what listeners see of it.
+3. **Muxes** > *Add a mux*: its name, its ids and its channel; add the stations with their
+   bitrates, and an output for the modulator (EDI over TCP: the modulator connects to
+   `tcp://<the machine>:13000`).
+4. *Save*, then *Apply*: the mux is on air. Later changes go the same way, while everything plays.
+
+## Commands
+
+```sh
+dabforge run dabforge.toml       # the muxes, the encoders, the web UI
+dabforge init dabforge.toml      # a first config with an administrator
+dabforge check dabforge.toml     # validate a config, show the capacity used per mux
+dabforge import --mux-conf mux.conf --compose docker-compose.yml -o dabforge.toml
+                                 # an ODR-DabMux config (with the compose file of its encoders)
+dabforge slide --style split --logo logo.png --cover cover.jpg -o slide.jpg
+                                 # one slide, to try looks
+dabforge bridge --edi udp://:9000 --zmq 0.0.0.0:9100   # the bridge at a transmitter
+```
+
+The config is one TOML file, edited in the web UI or by hand: [docs/CONFIG.md](docs/CONFIG.md).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/config` | the config (TOML), capacity units, validation, stations lowered to what runs |
+| `crates/audio`, `crates/fdk` | stream input, loudness, the AAC encoder |
+| `crates/pad`, `crates/sls`, `crates/content` | radio text, slides, song titles, the programme guide, Journaline |
+| `crates/mux` | the multiplexer: FIC, sub-channels, EDI, ETI, ZeroMQ, fragments with Reed-Solomon |
+| `crates/exchange` | stations to and from partners: STI-D over EDI, ZeroMQ, a service cut out of a mux |
+| `crates/monitor` | a mux decoded from its EDI: services, text, slides, levels |
+| `crates/bridge` | the bridge at a transmitter, also a program of its own |
+| `crates/odr` | import of ODR-DabMux setups |
+| `crates/dabforge` | the program: runs it all, the web server |
+| `web/` | the web UI (React, TypeScript, Vite), built into the program |
+| `docker/` | build, runtime and bridge images |
+| `odr-dabmux/` | ODR-DabMux 5.5.1 with reconfiguration without a restart (GPL-3.0-or-later, its own program) |
+
+## ODR-DabMux with reconfiguration
+
+`odr-dabmux/` holds ODR-DabMux 5.5.1 with two additions: the multiplex moves to a changed
+configuration file while it runs (`set mux reconfigure 1` on the remote control, or `kill -HUP`),
+as EN 300 401 clause 6.5 describes it, and one service can be taken off the service list and put
+back (`set <service> active 0|1`) with its capacity kept. What it does, what receivers and
+modulators make of it: [odr-dabmux/doc/RECONFIGURATION.md](odr-dabmux/doc/RECONFIGURATION.md).
+
+```sh
+docker build -f docker/Dockerfile.odr-dabmux -t odr-dabmux odr-dabmux
+docker run --rm --network host -v "$PWD/mux.conf:/mux.conf:ro" odr-dabmux /mux.conf
+```
+
+It is a program of its own with its own licence (GPL-3.0-or-later, `odr-dabmux/COPYING`);
+DABforge does not use it or link to it.
+
+## Building
+
+CI (GitHub Actions) builds, tests and publishes the images; a tag `v*` makes a release with signed
+programs. Locally: `docker build -f docker/Dockerfile -t dabforge .`
+
+Licence: see [LICENSE](LICENSE) and [LICENSE-EXCEPTION.txt](LICENSE-EXCEPTION.txt); what is built in
+from others: [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -1,0 +1,502 @@
+//! The mux checked with the MagicDAB receiver: frames go in as ETI, the decoded ensemble must match
+//! the config. EDI framing checked with MagicDAB's AF parser.
+
+use std::time::{Duration, Instant};
+
+use dabforge_config::Config;
+use magicdab_dab::ensemble::Ensemble;
+use magicdab_dab::receiver::{EtiFrame, ReceiverHandle, RxEvent};
+
+use super::*;
+
+const CFG: &str = r#"
+[[mux]]
+id = "t"
+eid = "0x3001"
+ecc = "0xE2"
+label = "Test Mux"
+short_label = "Test"
+local_time_offset = "+1"
+
+[[mux.service]]
+id = "one"
+sid = "0x3101"
+label = "Łódź Radio"
+short_label = "Łódź"
+pty = 10
+[[mux.service.component]]
+subchannel = "one"
+user_apps = ["slideshow"]
+
+[[mux.service]]
+id = "two"
+sid = "0x3102"
+label = "Station Two"
+short_label = "Two"
+[[mux.service.component]]
+subchannel = "two"
+
+[[mux.service]]
+id = "spi"
+sid = "0xE2300001"
+label = "Programme Guide"
+short_label = "Guide"
+[[mux.service.component]]
+subchannel = "spi"
+user_apps = ["spi"]
+data_type = 60
+packet_address = 1
+data_groups = true
+
+[[mux.subchannel]]
+id = "one"
+subch_id = 1
+kind = "dabplus"
+bitrate = 104
+protection = "3-A"
+input = { kind = "zmq", uri = "tcp://*:9001" }
+
+[[mux.subchannel]]
+id = "two"
+subch_id = 2
+kind = "dabplus"
+bitrate = 192
+protection = "2-A"
+input = { kind = "zmq", uri = "tcp://*:9002" }
+
+[[mux.subchannel]]
+id = "spi"
+subch_id = 6
+kind = "enhanced_packet"
+bitrate = 64
+protection = "3-A"
+input = { kind = "file", path = "/dev/null" }
+
+[[mux.linkage_set]]
+lsn = "0x2B1"
+hard = true
+active = true
+key_service = "one"
+[[mux.linkage_set.link]]
+kind = "fm"
+id = "0x3101"
+
+[[mux.frequency_info]]
+id = "fm"
+modulation = "fm"
+ident = "0x3101"
+continuity = true
+frequencies = ["103.2", "99.0"]
+
+[[mux.other_service]]
+sid = "0x3101"
+ensembles = ["0x3002"]
+"#;
+
+fn decode(m: &mut Multiplexer, frames: usize) -> Ensemble {
+    let rx = ReceiverHandle::start();
+    rx.set_eti_mode(true);
+    std::thread::sleep(Duration::from_millis(100));
+    let mut last = None;
+    let ms = 1_764_400_000_000u64;
+    for i in 0..frames {
+        let (fic, data) = m.next(ms + i as u64 * 24);
+        let streams = m.plan.subs.iter().zip(data).map(|(s, d)| (s.subch_id, d)).collect();
+        rx.eti.send(EtiFrame { fic, streams }).unwrap();
+        // the receiver sends its ensemble at most now and then: feed at a steady pace
+        std::thread::sleep(Duration::from_millis(5));
+        while let Ok(ev) = rx.events.try_recv() {
+            if let RxEvent::Ensemble(e, _) = ev {
+                last = Some(e);
+            }
+        }
+    }
+    let until = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < until {
+        if let Ok(RxEvent::Ensemble(e, _)) = rx.events.recv_timeout(Duration::from_millis(200)) {
+            last = Some(e);
+        }
+    }
+    (*last.expect("no ensemble decoded")).clone()
+}
+
+#[test]
+fn ensemble_decodes_as_configured() {
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    // 10 s of frames: labels go out once a second, links every 10 s
+    let e = decode(&mut m, 450);
+    eprintln!(
+        "decoded: eid {:?} ecc {:?} lto {:?} label {:?} services {:?} subch {:?} linkage {} fi {} oe {} time {:?}",
+        e.eid,
+        e.ecc,
+        e.lto,
+        e.label,
+        e.services.keys().collect::<Vec<_>>(),
+        e.subchannels.keys().collect::<Vec<_>>(),
+        e.linkage.len(),
+        e.frequency_info.len(),
+        e.oe_services.len(),
+        e.time
+    );
+    assert_eq!(e.eid, Some(0x3001));
+    assert_eq!(e.ecc, Some(0xE2));
+    assert_eq!(e.lto, Some(2));
+    let l = e.label.as_ref().unwrap();
+    assert_eq!((l.text.trim(), l.short.trim()), ("Test Mux", "Test"));
+
+    let one = &e.services[&0x3101];
+    let l = one.label.as_ref().unwrap();
+    assert_eq!((l.text.trim(), l.short.trim()), ("Łódź Radio", "Łódź"));
+    assert_eq!(one.pty, Some(10));
+    let c = &one.components[0];
+    assert!(c.is_dabplus());
+    assert_eq!(c.subch_id, Some(1));
+    assert_eq!(c.user_apps[0].ua_type, 2);
+    assert_eq!(c.user_apps[0].xpad_app_type, Some(12));
+
+    let spi = &e.services[&0xE2300001];
+    assert!(spi.is_data);
+    assert_eq!(spi.components[0].packet_address, Some(1));
+    assert_eq!(spi.components[0].user_apps[0].ua_type, 7);
+
+    let s1 = &e.subchannels[&1];
+    assert_eq!((s1.start, s1.size, s1.bitrate), (0, 78, 104));
+    let s2 = &e.subchannels[&2];
+    assert_eq!((s2.start, s2.size, s2.bitrate), (78, 192, 192));
+    assert_eq!(e.subchannels[&6].fec_scheme, 1);
+
+    let ls = e.linkage.iter().find(|l| l.lsn == 0x2B1).expect("linkage set");
+    assert!(ls.hard && ls.active);
+    assert_eq!(ls.key_sid, Some(0x3101));
+    assert!(ls.ids.iter().any(|i| i.kind == 1 && i.id == 0x3101), "{:?}", ls.ids);
+
+    let fi = e.frequency_info.iter().find(|f| f.rm == 8).expect("FM frequencies");
+    let mut khz: Vec<u32> = fi.frequencies.iter().map(|f| f.khz).collect();
+    khz.sort();
+    assert_eq!(khz, [99_000, 103_200]);
+    assert!(e.oe_services.iter().any(|o| o.sid == 0x3101 && o.eids == [0x3002]));
+    assert!(e.time.is_some());
+}
+
+#[test]
+fn edi_parses() {
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    for _ in 0..10 {
+        let p = m.next_edi(0);
+        let f = magicdab_dab::eti::parse_af(&p).expect("AF packet");
+        assert_eq!(f.fic.len(), 96);
+        assert_eq!(f.streams.iter().map(|(id, d)| (*id, d.len())).collect::<Vec<_>>(), [(1, 312), (2, 576), (6, 192)]);
+    }
+    let e = m.next_eti(0);
+    assert_eq!(e.len(), framing::ETI_FRAME);
+    assert!(magicdab_dab::eti::parse_eti(&e).is_some());
+}
+
+#[test]
+fn fic_carries_every_fig() {
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    let mut seen = std::collections::BTreeMap::new();
+    for i in 0..450u64 {
+        let (fic, _) = m.next(1_764_400_000_000 + i * 24);
+        for fib in fic.chunks(32) {
+            assert_eq!(dabforge_pad::crc::crc16(&fib[..30]), u16::from_be_bytes([fib[30], fib[31]]), "FIB CRC");
+            let mut p = 0;
+            while p < 30 && fib[p] != 0xFF {
+                let t = fib[p] >> 5;
+                let len = (fib[p] & 0x1F) as usize;
+                let key = if t == 0 { format!("0/{}", fib[p + 1] & 0x1F) } else { format!("{t}/{}", fib[p + 1] & 0x07) };
+                *seen.entry(key).or_insert(0) += 1;
+                p += 1 + len;
+            }
+        }
+    }
+    eprintln!("{seen:?}");
+    for k in ["0/0", "0/1", "0/2", "0/3", "0/8", "0/9", "0/10", "0/13", "0/14", "0/17", "0/6", "0/21", "0/24", "1/0", "1/1", "1/5"] {
+        assert!(seen.contains_key(k), "FIG {k} missing: {seen:?}");
+    }
+}
+
+#[test]
+fn eti_frame_length_as_odr() {
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    let e = m.next_eti(0);
+    let nst = usize::from(e[5] & 0x7F);
+    let fl = (usize::from(e[6] & 0x07) << 8) | usize::from(e[7]);
+    // FL: STC, EOH and MST; then EOF (CRC of MST, RFU) and TIST
+    let mst = 8 + 4 * nst + 4;
+    let eof = 8 + 4 * fl;
+    let mst_words = (eof - mst) / 4;
+    assert_eq!(fl, nst + 1 + mst_words);
+    assert_eq!(dabforge_pad::crc::crc16(&e[mst..eof]), u16::from_be_bytes([e[eof], e[eof + 1]]), "EOF CRC right after MST");
+    assert_eq!(&e[eof + 2..eof + 8], &[0xFF; 6], "RFU and no TIST");
+    assert_eq!(framing::eti_len(&e), eof + 8);
+    assert!(e[eof + 8..].iter().all(|&b| b == 0x55));
+}
+
+#[test]
+fn zmq_messages_as_odr() {
+    use crate::output::{ZmqGroup, ZMQ_FRAMES};
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    let mut g = ZmqGroup::new(true);
+    let mut msgs = Vec::new();
+    // from frame 1: the frames before the next transmission frame are not sent
+    m.next_eti(0);
+    for _ in 1..13 {
+        let f = m.frame;
+        let e = m.next_eti(0);
+        msgs.extend(g.push(f, &e, Some((5, 1000, 0))));
+    }
+    assert_eq!(msgs.len(), 2);
+    let msg = &msgs[0];
+    assert_eq!(u32::from_le_bytes(msg[..4].try_into().unwrap()), 1);
+    let lens: Vec<usize> = (0..ZMQ_FRAMES).map(|i| i16::from_le_bytes([msg[4 + 2 * i], msg[5 + 2 * i]]) as usize).collect();
+    let mut pos = 4 + 2 * ZMQ_FRAMES;
+    for (i, &n) in lens.iter().enumerate() {
+        let f = &msg[pos..pos + n];
+        assert_eq!(n, framing::eti_len(f), "frame without padding");
+        assert_eq!(f[4] as usize, 4 + i, "FCT: starts at frame 4");
+        assert!(magicdab_dab::eti::parse_eti(f).is_some());
+        pos += n;
+    }
+    // per frame: UTCO, EDI time, DLFC, separator
+    let meta = &msg[pos..];
+    assert_eq!(meta.len(), ZMQ_FRAMES * (5 + 7 + 5 + 3));
+    assert_eq!(&meta[..5], &[1, 0, 2, 0, 5]);
+    assert_eq!(&meta[5..12], &[2, 0, 4, 0, 0, 0x03, 0xE8]);
+    assert_eq!(&meta[12..17], &[3, 0, 2, 0, 4]);
+    assert_eq!(&meta[17..20], &[0, 0, 0]);
+    // a frame skipped (output held) drops the message begun
+    let mut g = ZmqGroup::default();
+    let e = m.next_eti(0);
+    assert!(g.push(16, &e, None).is_none());
+    assert!(g.push(17, &e, None).is_none());
+    assert!(g.push(19, &e, None).is_none());
+    assert!(g.push(20, &e, None).is_none());
+}
+
+#[test]
+fn zmq_output_reaches_a_subscriber() {
+    use crate::output::ZmqServer;
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    let mut z = ZmqServer::bind("127.0.0.1:39117", false).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let got = rt.block_on(async {
+        use zeromq::{Socket, SocketRecv};
+        let mut s = zeromq::SubSocket::new();
+        s.connect("tcp://127.0.0.1:39117").await.unwrap();
+        s.subscribe("").await.unwrap();
+        // a PUB drops what it sends before the subscription arrives: send until one comes
+        for _ in 0..100 {
+            for _ in 0..4 {
+                let f = m.frame;
+                let e = m.next_eti(0);
+                z.send(f, &e, None);
+            }
+            if let Ok(Ok(msg)) = tokio::time::timeout(std::time::Duration::from_millis(100), s.recv()).await {
+                return Some(msg.into_vec().iter().flat_map(|b| b.iter().copied()).collect::<Vec<u8>>());
+            }
+        }
+        None
+    });
+    let msg = got.expect("a message");
+    assert_eq!(&msg[..4], &[1, 0, 0, 0]);
+    let n = i16::from_le_bytes([msg[4], msg[5]]) as usize;
+    assert!(magicdab_dab::eti::parse_eti(&msg[12..12 + n]).is_some());
+}
+
+/// Counts up in the first bytes of every frame it gives.
+struct Counter(u32);
+
+impl SubInput for Counter {
+    fn frame(&mut self, len: usize) -> Option<Vec<u8>> {
+        let mut v = vec![0u8; len];
+        v[..4].copy_from_slice(&self.0.to_be_bytes());
+        self.0 += 1;
+        Some(v)
+    }
+}
+
+fn count_of(s: &StreamOut) -> u32 {
+    u32::from_be_bytes(s.data[..4].try_into().unwrap())
+}
+
+/// (extension, C/N flag, the FIG) of every type 0 FIG in a FIC.
+fn figs0(fic: &[u8]) -> Vec<(u8, bool, Vec<u8>)> {
+    let mut out = Vec::new();
+    for fib in fic.chunks(32) {
+        let mut p = 0;
+        while p < 30 && fib[p] != 0xFF {
+            let len = (fib[p] & 0x1F) as usize;
+            if fib[p] >> 5 == 0 {
+                out.push((fib[p + 1] & 0x1F, fib[p + 1] & 0x80 != 0, fib[p..p + 1 + len].to_vec()));
+            }
+            p += 1 + len;
+        }
+    }
+    out
+}
+
+const THREE: &str = r#"
+id = "three"
+subch_id = 3
+kind = "dabplus"
+bitrate = 96
+protection = "3-A"
+input = { kind = "zmq", uri = "tcp://*:9003" }
+"#;
+
+#[test]
+fn reconfigures_without_a_gap_on_what_stays() {
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    m.set_input("one", Box::new(Counter(0)));
+    m.set_input("two", Box::new(Counter(0)));
+    let mut expect_two = 0u32;
+    let mut run = |m: &mut Multiplexer| {
+        let frame = m.frame;
+        let (fic, streams) = m.next_frame(1_764_400_000_000 + frame * 24);
+        let two = streams.iter().find(|s| s.subch_id == 2).expect("the sub-channel that stays is in every frame");
+        assert_eq!((two.sad, count_of(two)), (78, expect_two), "frame {frame}");
+        expect_two += 1;
+        (frame, fic, streams)
+    };
+    for _ in 0..10 {
+        run(&mut m);
+    }
+    // "one" goes, "three" comes into its place, "two" and the guide stay
+    let mut next = cfg.muxes[0].clone();
+    next.subchannels.retain(|s| s.id != "one");
+    next.services.retain(|s| s.id != "one");
+    next.linkage_sets.clear();
+    next.subchannels.push(toml::from_str(THREE).unwrap());
+    let mut svc = next.services[0].clone();
+    svc.id = "three".into();
+    svc.sid = dabforge_config::Hex(0x3103);
+    svc.label = "Station Three".into();
+    svc.short_label = "Three".into();
+    svc.components[0].subchannel = "three".into();
+    next.services.push(svc);
+    let change = m.reconfigure(&next, vec![("three".into(), Box::new(Counter(1000)))]).unwrap();
+    assert_eq!(
+        (change.kept.as_slice(), change.begin.as_slice(), change.end.as_slice(), change.repacked),
+        (&["two".to_string(), "spi".to_string()][..], &["three".to_string()][..], &["one".to_string()][..], false)
+    );
+    assert!((244..=247).contains(&change.in_frames), "{}", change.in_frames);
+    let at = 10 + change.in_frames;
+    assert_eq!(at % 4, 0, "applies at the first frame of a transmission frame");
+    assert!(m.reconfigure(&next, Vec::new()).is_err(), "one at a time");
+    let mut next_mci = std::collections::BTreeMap::new();
+    while m.frame < at {
+        let (frame, fic, streams) = run(&mut m);
+        let figs = figs0(&fic);
+        if frame % 4 == 0 {
+            let f = &figs[0].2;
+            assert_eq!((figs[0].0, f.len(), f[4] >> 6, f[6]), (0, 7, 3, (at % 250) as u8), "FIG 0/0 announces the change");
+        }
+        for (ext, next, _) in &figs {
+            if *next {
+                *next_mci.entry(*ext).or_insert(0) += 1;
+            }
+        }
+        // the one that ends: in the frames until 15 before the change
+        assert_eq!(streams.iter().any(|s| s.subch_id == 1), frame + 15 < at, "frame {frame}");
+        assert!(!streams.iter().any(|s| s.subch_id == 3));
+    }
+    for ext in [1, 2, 3, 8] {
+        assert!(next_mci.get(&ext).copied().unwrap_or(0) >= 3, "the next FIG 0/{ext}: {next_mci:?}");
+    }
+    assert!(m.reconfiguring());
+    let (frame, fic, streams) = run(&mut m);
+    assert!(!m.reconfiguring());
+    assert_eq!(frame, at);
+    let figs = figs0(&fic);
+    assert_eq!((figs[0].2.len(), figs[0].2[4] >> 6), (6, 0), "FIG 0/0 of the new configuration");
+    assert!(figs.iter().all(|(_, next, _)| !next));
+    let three = streams.iter().find(|s| s.subch_id == 3).unwrap();
+    assert_eq!((three.sad, count_of(three)), (0, 1000), "the new one: in the place that got free, from its first frame");
+    assert!(!streams.iter().any(|s| s.subch_id == 1));
+    for _ in 0..20 {
+        run(&mut m);
+    }
+    let e = decode(&mut m, 300);
+    let mut sids: Vec<u32> = e.services.keys().copied().collect();
+    sids.sort();
+    assert_eq!(sids, [0x3102, 0x3103, 0xE2300001]);
+    assert_eq!((e.subchannels[&3].start, e.subchannels[&2].start), (0, 78));
+    assert!(!e.subchannels.contains_key(&1));
+}
+
+#[test]
+fn names_change_at_once() {
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    m.set_input("one", Box::new(Counter(0)));
+    m.next_frame(0);
+    let mut next = cfg.muxes[0].clone();
+    next.services[1].label = "Another Name".into();
+    next.services[0].pty = Some(3);
+    let change = m.reconfigure(&next, Vec::new()).unwrap();
+    assert_eq!((change.in_frames, change.begin.len(), change.end.len()), (0, 0, 0));
+    assert!(!m.reconfiguring());
+    let (_, streams) = m.next_frame(24);
+    assert_eq!(count_of(&streams[0]), 1, "the inputs stay");
+    assert_eq!(m.plan.services[1].label, "Another Name");
+}
+
+#[test]
+fn room_in_pieces_packs_the_mux_anew() {
+    let sub = |id: &str, n: u8, bitrate: u32| -> dabforge_config::Subchannel {
+        toml::from_str(&THREE.replace("three", id).replace("subch_id = 3", &format!("subch_id = {n}")).replace("bitrate = 96", &format!("bitrate = {bitrate}"))).unwrap()
+    };
+    let mut m = Config::from_toml(CFG).unwrap().muxes.remove(0);
+    m.services.clear();
+    m.linkage_sets.clear();
+    m.subchannels = (0..6).map(|n| sub(&format!("s{n}"), n, 192)).collect();
+    let first = plan(&m).unwrap();
+    assert_eq!(first.subs.iter().map(|s| s.start).collect::<Vec<_>>(), [0, 144, 288, 432, 576, 720]);
+    // one goes, a smaller one comes: into its place, the others stay
+    let mut one = m.clone();
+    one.subchannels.remove(1);
+    one.subchannels.push(sub("new", 9, 96));
+    let (p, repacked) = plan_after(&one, Some(&first)).unwrap();
+    assert!(!repacked);
+    assert_eq!(p.subs.iter().map(|s| (s.id.as_str(), s.start)).collect::<Vec<_>>(), [("s0", 0), ("new", 144), ("s2", 288), ("s3", 432), ("s4", 576), ("s5", 720)]);
+    // two go, one of twice the size comes: no piece holds it
+    let mut two = m.clone();
+    two.subchannels.retain(|s| s.id != "s1" && s.id != "s3");
+    two.subchannels.push(sub("big", 9, 384));
+    let (p, repacked) = plan_after(&two, Some(&first)).unwrap();
+    assert!(repacked);
+    assert_eq!(p.subs.iter().map(|s| (s.id.as_str(), s.start)).collect::<Vec<_>>(), [("s0", 0), ("s2", 144), ("s4", 288), ("s5", 432), ("big", 576)]);
+}
+
+#[test]
+fn a_full_queue_drops_whole_superframes() {
+    use crate::input::{queue_of, QueueInput};
+    let q = queue_of(10, 5, 5);
+    let mut inp = QueueInput(q.clone());
+    let push = |n: u8| q.lock().push(vec![n; 3]);
+    // nothing until five are there, then in order
+    for n in 0..4 {
+        push(n);
+        assert!(inp.frame(3).is_none());
+    }
+    // four frames were not given: back in after the fifth
+    push(4);
+    assert!(inp.frame(3).is_none());
+    assert_eq!(inp.frame(3).unwrap()[0], 0);
+    // the sender runs ahead: five go at once, the phase of what follows stays
+    for n in 5..15 {
+        push(n);
+    }
+    let dropped = q.lock().dropped;
+    assert_eq!((dropped, inp.buffered()), (5, 9));
+    assert_eq!(inp.frame(3).unwrap()[0], 6);
+    assert_eq!(inp.dropped(), 5);
+}

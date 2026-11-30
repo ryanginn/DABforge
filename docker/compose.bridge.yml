@@ -1,0 +1,25 @@
+# The bridge on the machine at a transmitter: EDI comes in over the link from the mux (UDP with PFT
+# and FEC), waits a few seconds and goes out as ETI over ZeroMQ to the modulator, which connects.
+#
+# Host networking, so that the bridge hears the UDP stream and answers on the card the modulator is
+# on. A modulator that wants a network of its own (EasyDAB: a second card or a USB adapter, a /30,
+# no switch between) reaches the bridge at the address of that card: put it into BRIDGE_ZMQ.
+services:
+  bridge:
+    image: ghcr.io/techkrzysiek/dabforge-bridge:latest
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      # from the mux: its EDI output sends to this machine, port 9000
+      BRIDGE_EDI: "udp://:9000"
+      # a multicast group instead, on the card with this address:
+      # BRIDGE_EDI: "udp://192.168.1.2@239.1.2.3:9000"
+      # datagrams from the mux only (its address as this machine sees it), or "first"; without
+      # it they are taken from anyone who reaches the port
+      # BRIDGE_FROM: "203.0.113.5"
+      # where the modulator connects: the card it is on
+      BRIDGE_ZMQ: "10.0.0.1:9100"
+      # seconds of the multiplex kept here; the delay of the single-frequency network (the time
+      # stamp offset in the mux) must be longer than this and the same on every transmitter
+      BRIDGE_BUFFER_MS: "3000"
+      BRIDGE_STATUS: "0.0.0.0:9101"

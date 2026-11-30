@@ -1,0 +1,181 @@
+# Web UI, then tests and the Linux binary (UI built in) on every push; lint (fmt + clippy) reported but not blocking yet;
+# the Docker image on main and v* tags.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Typecheck and build
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 3
+
+  rust:
+    needs: web
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - job: test
+            cmd: cargo test --workspace
+          - job: linux
+            cmd: cargo build --release -p dabforge -p dabforge-bridge
+            out: |
+              target/release/dabforge
+              target/release/dabforge-bridge
+          - job: lint
+            cmd: cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+            soft: true
+    name: rust (${{ matrix.job }})
+    continue-on-error: ${{ matrix.soft == true }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: docker
+          file: docker/Dockerfile.build
+          tags: dabforge-build:ci
+          load: true
+          cache-from: type=gha,scope=build-image
+          cache-to: type=gha,scope=build-image,mode=max
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .ci/cargo/registry
+            .ci/cargo/git
+            target
+          key: cargo-${{ matrix.job }}-${{ hashFiles('**/Cargo.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.job }}-
+      - name: ${{ matrix.cmd }}
+        run: |
+          mkdir -p .ci/cargo
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/src/.ci/cargo -e CARGO_TERM_COLOR=always \
+            -v "$PWD":/src -w /src dabforge-build:ci sh -c '${{ matrix.cmd }}'
+      - if: matrix.out
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dabforge-${{ matrix.job }}
+          path: ${{ matrix.out }}
+          retention-days: 14
+      # the Cargo.lock this run built with, to compare with the one in the repository
+      - if: matrix.job == 'test'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cargo-lock
+          path: Cargo.lock
+          retention-days: 30
+
+  docker:
+    needs: rust
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dabforge-linux
+          path: docker
+      - run: chmod +x docker/dabforge docker/dabforge-bridge
+      # the licence of the AAC encoder built into the program goes into the image with it
+      - run: cp third_party/fdk-aac-dab/NOTICE docker/NOTICE-fdk-aac.txt
+      - name: Tags
+        id: tags
+        run: |
+          img="ghcr.io/$(echo '${{ github.repository_owner }}' | tr 'A-Z' 'a-z')/dabforge"
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "list=$img:${GITHUB_REF_NAME#v},$img:latest" >> "$GITHUB_OUTPUT"
+            echo "bridge=$img-bridge:${GITHUB_REF_NAME#v},$img-bridge:latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "list=$img:main,$img:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "bridge=$img-bridge:main,$img-bridge:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: docker
+          file: docker/Dockerfile.runtime
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          cache-from: type=gha,scope=runtime-image
+          cache-to: type=gha,scope=runtime-image,mode=max
+
+      # the bridge at a transmitter: the one small binary
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: docker
+          file: docker/Dockerfile.bridge
+          push: true
+          tags: ${{ steps.tags.outputs.bridge }}
+
+  # ODR-DabMux with reconfiguration (odr-dabmux/): built on every push, its image on main and tags
+  odr-dabmux:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Tags
+        id: tags
+        run: |
+          img="ghcr.io/$(echo '${{ github.repository_owner }}' | tr 'A-Z' 'a-z')/dabforge-odr-dabmux"
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "list=$img:${GITHUB_REF_NAME#v},$img:latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "list=$img:main,$img:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: odr-dabmux
+          file: docker/Dockerfile.odr-dabmux
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.tags.outputs.list }}
+          cache-from: type=gha,scope=odr-dabmux
+          cache-to: type=gha,scope=odr-dabmux,mode=max

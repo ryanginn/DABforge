@@ -1,0 +1,18 @@
+[package]
+name = "dabforge-sls"
+description = "Slideshow generator: now-playing, notice and logo slides (320x240), JPEG within a size limit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+dabforge-config.workspace = true
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+jpeg-encoder = "0.6"
+
+[features]
+# looks kept outside this repository (src/house.rs): an operator's own designs
+house = []

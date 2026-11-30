@@ -1,0 +1,8 @@
+# The bridge at a transmitter as a small image: the binary built by CI (copied into the build
+# context as docker/dabforge-bridge), nothing else.
+FROM debian:trixie-slim
+COPY dabforge-bridge /usr/local/bin/dabforge-bridge
+# the multiplex in (EDI over UDP), modulators (ZeroMQ), the status page
+EXPOSE 9000/udp 9100 9101
+ENTRYPOINT ["dabforge-bridge"]
+CMD ["--help"]

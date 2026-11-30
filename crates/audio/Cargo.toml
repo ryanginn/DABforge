@@ -1,0 +1,15 @@
+[package]
+name = "dabforge-audio"
+description = "Audio sources: Icecast/HTTP streams (MP3, AAC, FLAC), their titles, fixed delay from the live edge, levels and silence"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+claxon = "0.4"
+ebur128 = "0.1"
+magicdab-codecs.workspace = true
+parking_lot.workspace = true
+ureq.workspace = true

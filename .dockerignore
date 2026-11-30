@@ -1,0 +1,17 @@
+target
+.ci
+.git
+assets/logo/preview
+# another program, with an image of its own (docker/Dockerfile.odr-dabmux)
+odr-dabmux
+# what stays on the machine of whoever builds: never part of a build
+local
+PLAN.md
+FEATURES.md
+crates/sls/src/house.rs
+crates/odr/src/house.rs
+# not needed to build
+.github
+docs
+web/node_modules
+web/dist

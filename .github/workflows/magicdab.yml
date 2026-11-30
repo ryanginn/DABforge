@@ -1,0 +1,36 @@
+# The receiver for listening (MagicDAB) is a fixed version in the image, the one this DABforge was
+# tested with. Once a day: when a newer one is out, the line that names it is changed and
+# committed; CI then builds the image with it.
+name: MagicDAB version
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Newer version?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api repos/techkrzysiek/MagicDAB/releases/latest --jq .tag_name | sed 's/^v//')
+          now=$(sed -n 's|^ARG MAGICDAB=.*magicdab:\(.*\)$|\1|p' docker/Dockerfile.runtime)
+          echo "in the image: $now, released: $latest"
+          case "$latest" in ''|*[!0-9.]*) echo "no version to go by"; exit 0 ;; esac
+          [ "$latest" != "$now" ] || exit 0
+          [ "$(printf '%s\n%s\n' "$now" "$latest" | sort -V | tail -1)" = "$latest" ] || exit 0
+          sed -i "s|^\(ARG MAGICDAB=.*magicdab:\).*$|\1$latest|" docker/Dockerfile.runtime
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "MagicDAB $latest for listening"
+          git push
+          # a push made by a workflow starts no other one: CI is asked for
+          gh workflow run ci.yml --ref "${GITHUB_REF_NAME}"

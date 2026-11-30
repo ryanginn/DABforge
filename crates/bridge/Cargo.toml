@@ -1,0 +1,17 @@
+[package]
+name = "dabforge-bridge"
+description = "Bridge at a transmitter: EDI in (UDP with PFT and FEC, or TCP), ETI over ZeroMQ out, with a buffer between"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+dabforge-mux.workspace = true
+dabforge-pad.workspace = true
+# the name of the mux and its services, for the status page
+magicdab-dab.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,14 @@
+/target
+/.ci
+/local/
+/assets/logo/preview/
+# planning notes with real stations and hosts stay local
+/PLAN.md
+/FEATURES.md
+/web/node_modules
+/web/dist
+/web/tsconfig.tsbuildinfo
+# looks of the operator's own stations: built with the "house" feature, kept out of the repository
+/crates/sls/src/house.rs
+# and what the importer knows of that operator's own slide generator
+/crates/odr/src/house.rs

@@ -1,0 +1,16 @@
+[package]
+name = "dabforge-monitor"
+description = "Live view of a multiplex: its EDI output decoded by the MagicDAB receiver core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+crossbeam-channel.workspace = true
+dabforge-config.workspace = true
+log.workspace = true
+magicdab-dab.workspace = true
+parking_lot.workspace = true
+serde.workspace = true

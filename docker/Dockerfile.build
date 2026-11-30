@@ -1,0 +1,7 @@
+# Build and test image for DABforge (CI runs cargo inside it). faad2/opus: the MagicDAB decoder used by the monitor.
+FROM rust:1-slim-trixie
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libfaad-dev libopus-dev git \
+    && rm -rf /var/lib/apt/lists/*
+RUN rustup component add clippy rustfmt
+ENV CARGO_BUILD_JOBS=4
+WORKDIR /src

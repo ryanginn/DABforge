@@ -1,0 +1,17 @@
+# ODR-DabMux with multiplex reconfiguration without a restart: the fork in odr-dabmux/.
+# The build context is that folder:
+#   docker build -f docker/Dockerfile.odr-dabmux -t odr-dabmux odr-dabmux
+FROM debian:trixie-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential automake autoconf libtool \
+    pkg-config libzmq3-dev libcurl4-openssl-dev libboost-dev python3 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+RUN ./bootstrap.sh && ./configure --disable-output-raw && make -j"$(nproc)" && strip odr-dabmux
+
+FROM debian:trixie-slim
+# ca-certificates: the mux fetches the TAI bulletin over HTTPS when time stamps are on
+RUN apt-get update && apt-get install -y --no-install-recommends libzmq5 libcurl4t64 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/odr-dabmux /usr/local/bin/odr-dabmux
+ENTRYPOINT ["odr-dabmux"]

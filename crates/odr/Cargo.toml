@@ -1,0 +1,17 @@
+[package]
+name = "dabforge-odr"
+description = "Import of ODR-DabMux configs and docker-compose odr-audioenc setups into a DABforge config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+dabforge-config.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+
+[features]
+# settings of an operator's own slide generator, kept outside this repository (src/house.rs)
+house = []

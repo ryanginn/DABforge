@@ -1,0 +1,18 @@
+# Runtime image: the binary built by CI (copied into the build context as docker/dabforge) and MagicDAB
+# for listening ([preview] in the config). MagicDAB is a fixed version, tested with this DABforge: a
+# newer one comes with a commit that changes the line below.
+ARG MAGICDAB=ghcr.io/techkrzysiek/magicdab:0.3.65
+FROM ${MAGICDAB} AS magicdab
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libfaad2 libopus0 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=magicdab /usr/local/bin/magicdab /usr/local/bin/magicdab
+COPY --from=magicdab /usr/share/magicdab/web /usr/share/magicdab/web
+ENV MAGICDAB_WEB_ROOT=/usr/share/magicdab/web
+COPY dabforge /usr/local/bin/dabforge
+# the licence of the AAC encoder built into the program goes with it (third_party/fdk-aac-dab/NOTICE,
+# copied into the build context by CI)
+COPY NOTICE-fdk-aac.txt /usr/share/doc/dabforge/NOTICE-fdk-aac.txt
+ENTRYPOINT ["dabforge"]
+CMD ["--help"]
