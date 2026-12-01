@@ -1184,6 +1184,10 @@ pub struct Notice {
     /// The look of this notice, when it is not the station's (`notice_look`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
+    /// A picture of its own for the whole slide (320x240, PNG or JPEG), sent in place of the words
+    /// drawn in a look: e.g. the logo of the station made for the slides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     /// kept, not shown
     #[serde(default, skip_serializing_if = "is_false")]
     pub off: bool,
@@ -1246,7 +1250,9 @@ impl Notice {
     }
 
     pub fn is_empty(&self) -> bool {
-        [&self.label, &self.headline, &self.line, &self.big, &self.footer].iter().all(|t| t.trim().is_empty()) && self.rows.iter().all(|r| r.text.trim().is_empty())
+        [&self.label, &self.headline, &self.line, &self.big, &self.footer].iter().all(|t| t.trim().is_empty())
+            && self.rows.iter().all(|r| r.text.trim().is_empty())
+            && self.image.as_deref().is_none_or(|p| p.trim().is_empty())
     }
 }
 

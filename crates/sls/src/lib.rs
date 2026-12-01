@@ -57,6 +57,24 @@ pub fn slide_budget(pad_len: usize, seconds: f32) -> usize {
     ((per_s * seconds) as usize).clamp(4_000, 50_000)
 }
 
+/// The slide of a notice as it goes on air: its own picture when it has one, else the notice
+/// template of the station (text fields line1..line5 the parts of the notice) when there is one,
+/// else the notice in its look. `station`: the station's own text, for a template that shows it.
+pub fn notice_slide(sls: &dabforge_config::Sls, style: &Style, assets: &Assets, n: &dabforge_config::Notice, station: &str) -> RgbImage {
+    let own = n.image.as_deref().filter(|p| !p.trim().is_empty()).and_then(|p| std::fs::read(p).ok()).and_then(|b| load_rgb(&b));
+    if let Some(img) = own {
+        return if img.dimensions() == (W, H) { img } else { draw::crop_to(&img, W, H) };
+    }
+    match &sls.notice_template {
+        Some(t) => {
+            let lines = [&n.label, &n.headline, &n.line, &n.big, &n.footer].map(|t| t.to_string());
+            let d = template::Data { label: &style.now_label, station, lines: &lines, ..Default::default() };
+            template::render(t, assets, &d, None)
+        }
+        None => notice(style, assets, n),
+    }
+}
+
 /// Decode a cover / logo (JPEG or PNG) to RGB.
 pub fn load_rgb(bytes: &[u8]) -> Option<RgbImage> {
     image::load_from_memory(bytes).ok().map(|i| i.to_rgb8())
@@ -99,5 +117,28 @@ mod tests {
             let img = template::render(&t, &assets, &d, Some(&cover));
             assert_eq!(img.dimensions(), (W, H));
         }
+    }
+
+    #[test]
+    fn a_notice_is_its_own_picture_else_the_template_else_its_look() {
+        let dir = std::env::temp_dir().join(format!("dabforge-notice-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("slide.png");
+        RgbImage::from_pixel(W, H, image::Rgb([10, 200, 30])).save(&path).unwrap();
+        let (st, assets) = (Style::default(), Assets::default());
+        let words = dabforge_config::Notice { headline: "How do you hear us?".into(), big: "123 456 789".into(), ..Default::default() };
+        let picture = dabforge_config::Notice { image: Some(path.display().to_string()), ..Default::default() };
+        assert!(!picture.is_empty() && dabforge_config::Notice::default().is_empty());
+        // the picture as it is
+        let mut sls = dabforge_config::Sls::default();
+        assert_eq!(notice_slide(&sls, &st, &assets, &picture, "").get_pixel(160, 120), &image::Rgb([10, 200, 30]));
+        // the template of the notices, with the parts of the notice as its lines
+        sls.notice_template = Some(dabforge_config::SlideTemplate { layers: vec![dabforge_config::SlideLayer::Fill { color: "#203040".into() }] });
+        assert_eq!(notice_slide(&sls, &st, &assets, &words, "").get_pixel(5, 5), &image::Rgb([0x20, 0x30, 0x40]));
+        assert_eq!(notice_slide(&sls, &st, &assets, &picture, "").get_pixel(5, 5), &image::Rgb([10, 200, 30]), "a picture goes before the template");
+        // else its look
+        sls.notice_template = None;
+        assert_eq!(notice_slide(&sls, &st, &assets, &words, ""), notice(&st, &assets, &words));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

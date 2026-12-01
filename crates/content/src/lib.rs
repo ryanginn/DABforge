@@ -443,15 +443,7 @@ impl Programme {
         };
         let k = (0..all.len()).map(|i| (self.notice_turn + i) % all.len()).find(|i| may(&all[*i]))?;
         self.notice_turn = k + 1;
-        let n = &all[k];
-        let img = match &s.notice_template {
-            Some(t) => {
-                let lines = [&n.label, &n.headline, &n.line, &n.big, &n.footer].map(|t| t.to_string());
-                let d = dabforge_sls::template::Data { label: &self.style.now_label, station: self.dls.station_text.as_deref().unwrap_or(""), lines: &lines, ..Default::default() };
-                dabforge_sls::template::render(t, &self.assets, &d, None)
-            }
-            None => dabforge_sls::notice(&self.style, &self.assets, n),
-        };
+        let img = dabforge_sls::notice_slide(s, &self.style, &self.assets, &all[k], self.dls.station_text.as_deref().unwrap_or(""));
         Some(dabforge_sls::encode_jpeg(&img, self.budget()))
     }
 

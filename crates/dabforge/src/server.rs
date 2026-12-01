@@ -508,7 +508,8 @@ async fn render_look(State(app): State<Arc<App>>, Json(mut r): Json<LookReq>) ->
         let style = dabforge_sls::Style::of(&r.sls);
         let assets = dabforge_sls::Assets::load(&r.sls);
         let img = match &r.notice {
-            Some(n) => dabforge_sls::notice(&style, &assets, n),
+            // as on air: its own picture, the station's template of the notices, or its look
+            Some(n) => dabforge_sls::notice_slide(&r.sls, &style, &assets, n, &r.name),
             None => {
                 let song = item.filter(|i| i.is_song());
                 let (artist, title) = match (&song, r.artist.is_empty() && r.title.is_empty()) {

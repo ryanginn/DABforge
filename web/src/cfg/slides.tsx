@@ -330,7 +330,7 @@ const noticesOfLines = (lines: string[] | undefined): J[] => {
 
 const EXAMPLE: J = { label: 'Stay in touch', headline: 'How do you hear us?', line: 'Text the studio', big: '123 456 789', icon: 'sms', footer: 'DAB+ digital radio' }
 
-const noticeName = (n: J) => n.headline || n.big || n.label || n.line || n.row?.[0]?.text || n.footer || 'Empty notice'
+const noticeName = (n: J) => n.headline || n.big || n.label || n.line || n.row?.[0]?.text || n.footer || (n.image ? 'Picture' : 'Empty notice')
 
 const when = (n: J) => {
   const parts: string[] = []
@@ -424,6 +424,21 @@ export function NoticeRows({ p, station, name }: { p: Path; station: string; nam
           {sel === i && (
             <div className="notice-edit">
               <div className="notice-fields">
+                <label>
+                  <span>Picture</span>
+                  <div className="set-inline start">
+                    {n.image && (
+                      <>
+                        <span className="hint mono">{String(n.image).split('/').pop()}</span>
+                        <button type="button" className="icon bad" title="Remove the picture" onClick={() => setField(i, 'image', '')}>
+                          <Trash2 size={14} />
+                        </button>
+                      </>
+                    )}
+                    <Upload station={station} slot={`notice-${i + 1}`} label={n.image ? 'Replace' : 'Upload'} onDone={(path) => setField(i, 'image', path)} />
+                    <span className="hint">{n.image ? 'sent as it is, in place of the words below' : '320x240, PNG or JPEG: a slide of its own in place of the words'}</span>
+                  </div>
+                </label>
                 <label>
                   <span>Icon</span>
                   <div className="font-pairs">
