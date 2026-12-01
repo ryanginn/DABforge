@@ -2824,3 +2824,13 @@ textarea.toml {
 .input-row.playing > .k {
   font-weight: 650;
 }
+
+/* a stream field takes the width of the row, its remove button beside it */
+.stream-line {
+  flex-wrap: nowrap;
+}
+
+.set-inline.stream-line > input[type='text'] {
+  flex: 1;
+  width: auto;
+}

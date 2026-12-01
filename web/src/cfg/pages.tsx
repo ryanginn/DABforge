@@ -260,7 +260,7 @@ export function StationPage({ i, go, d }: { i: number; go: Go; d: Data }) {
         title="Sound"
         note="The stream DABforge takes and encodes for DAB+."
       >
-        <StreamRows p={[...p, "inputs"]} />
+        <StreamRows p={[...p, "inputs"]} src={d.sources.find((s) => s.id === st.id)} />
         <Row label="Delay" hint="behind the live stream, e.g. to match FM">
           <NumF p={[...p, "delay_ms"]} unit="ms" ph="0" min={0} />
         </Row>

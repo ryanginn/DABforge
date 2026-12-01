@@ -1,10 +1,12 @@
 // Building blocks of the config pages, as in the settings of MagicDAB: cards of rows (what it is and
 // a hint on the left, its control on the right), switches, choices side by side; every control is
 // bound to a place in the config.
-import { Eye, EyeOff, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { TextList, getAt, useEd, type J, type Path } from '../cfgkit'
 import { sectionId } from '../layout'
+import type { SourceStats } from '../types'
+import { inputName, inputState } from '../ui'
 import { AAC_RATES, MP2_RATES, PROTECTIONS } from './model'
 
 /** `id`: the name the page's list of sections jumps to. */
@@ -173,34 +175,55 @@ export function LinesF({ p, ph, csv }: { p: Path; ph?: string; csv?: boolean }) 
 /** The stream of a station and the ones that take over when it fails: one list in the config,
  *  the first address is the stream. An empty first field while there are backups leaves the
  *  backups as they are until something is typed. */
-export function StreamRows({ p }: { p: Path }) {
+export function StreamRows({ p, src }: { p: Path; src?: SourceStats }) {
   const [v, set] = useAt(p)
   const saved: string[] = v ?? []
-  const [main, setMain] = useState(saved[0] ?? '')
-  const [backups, setBackups] = useState(saved.slice(1).join('\n'))
-  const lines = (t: string) => t.split('\n').map((s) => s.trim()).filter(Boolean)
-  const list = (m: string, b: string) => [m.trim(), ...lines(b)].filter(Boolean)
+  // what is typed: an empty or half written field stays while it is worked on
+  const [list, setList] = useState<string[]>(saved.length ? saved : [''])
+  const kept = (l: string[]) => l.map((s) => s.trim()).filter(Boolean)
   // the config changed from elsewhere (undo, the text tab): show what it says
   const key = JSON.stringify(saved)
   useEffect(() => {
-    if (JSON.stringify(list(main, backups)) !== key) {
-      setMain(saved[0] ?? '')
-      setBackups(saved.slice(1).join('\n'))
-    }
+    if (JSON.stringify(kept(list)) !== key) setList(saved.length ? saved : [''])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  const put = (m: string, b: string) => {
-    setMain(m)
-    setBackups(b)
-    set(list(m, b))
+  const put = (l: string[]) => {
+    setList(l)
+    set(kept(l))
   }
   return (
     <>
-      <Row label="Stream" hint="Icecast or Shoutcast: MP3, AAC or FLAC" wide>
-        <input type="text" className="full" value={main} placeholder="http://stream.example:8000/radio" spellCheck={false} onChange={(e) => put(e.target.value, backups)} />
-      </Row>
-      <Row label="Backup stream" hint="takes over when the stream fails and gives way again once it is back; more of them on further lines, tried in their order" wide>
-        <textarea rows={Math.min(6, Math.max(1, backups.split('\n').length))} value={backups} placeholder="http://backup.example:8000/radio" spellCheck={false} onChange={(e) => put(main, e.target.value)} />
+      {list.map((u, i) => {
+        const st = inputState(src, i, u)
+        return (
+          <Row
+            key={i}
+            wide
+            label={
+              <>
+                {i === 0 ? 'Stream' : inputName(i)}
+                {st && <span className={'pill ' + st.cls}>{st.word}</span>}
+              </>
+            }
+            hint={st?.line ?? (i === 0 ? 'Icecast or Shoutcast: MP3, AAC or FLAC' : undefined)}
+          >
+            <span className="set-inline stream-line">
+              <input type="text" value={u} placeholder={i === 0 ? 'http://stream.example:8000/radio' : 'http://backup.example:8000/radio'} spellCheck={false} onChange={(e) => put(list.map((x, k) => (k === i ? e.target.value : x)))} />
+              {i > 0 && (
+                <button type="button" className="icon bad" title="Remove" onClick={() => put(list.filter((_, k) => k !== i))}>
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </span>
+          </Row>
+        )
+      })}
+      <Row label="" hint="A backup takes over when the stream in use fails or is silent for 20 s, the next one after it when that one does too. While a backup plays, the main stream is listened to every minute and takes over again once it has sound." wide>
+        <span className="set-inline">
+          <button type="button" className="btn" onClick={() => setList([...list, ''])}>
+            <Plus size={15} /> Add a backup stream
+          </button>
+        </span>
       </Row>
     </>
   )

@@ -50,6 +50,25 @@ export function Switch({ on, onChange, title }: { on: boolean; onChange: () => v
   return <button className={'switch' + (on ? ' on' : '')} onClick={onChange} title={title} aria-pressed={on} />
 }
 
+/** The name of input `i` of a source. */
+export const inputName = (i: number) => (i === 0 ? 'Main stream' : `Backup stream #${i}`)
+
+/** An address as the running program shows it: without the login in it. */
+const hideLogin = (url: string) => url.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, '$1***@')
+
+/** The state of input `i` of a source: a pill (its class and word) and a line on what was seen of
+ * it. None when the program does not run that input (yet): `url` is what the config says there. */
+export function inputState(s: SourceStats | undefined, i: number, url?: string): { cls: string; word: string; line?: string } | null {
+  const x = s?.inputs?.[i]
+  if (!s || !x || (url !== undefined && x.url !== hideLogin(url))) return null
+  if (x.playing) return s.silentS >= 10 ? { cls: 'warn', word: `on air, silent ${s.silentS} s` } : { cls: 'ok', word: 'on air' }
+  if (x.note === 'has sound') return { cls: 'ok plain', word: 'has sound', line: `heard ${ago(x.at)}` }
+  const line = x.note ? `${x.note}, ${ago(x.at)}` : undefined
+  if (x.note?.startsWith('failed')) return { cls: 'bad', word: 'failed', line }
+  if (x.note?.startsWith('silent')) return { cls: 'warn', word: 'silent', line }
+  return { cls: 'off', word: 'standby', line }
+}
+
 /** The streams of a source, main first: the one that plays, and the last thing seen of the others. */
 export function InputRows({ s }: { s: SourceStats }) {
   const inputs = s.inputs ?? []
@@ -57,32 +76,17 @@ export function InputRows({ s }: { s: SourceStats }) {
   return (
     <>
       {inputs.map((x, i) => {
-        const [cls, word] = x.playing
-          ? s.silentS >= 10
-            ? ['warn', `on air, silent ${s.silentS} s`]
-            : ['ok', 'on air']
-          : x.note?.startsWith('failed')
-            ? ['bad', 'failed']
-            : x.note?.startsWith('silent')
-              ? ['warn', 'silent']
-              : x.note === 'has sound'
-                ? ['ok plain', 'has sound']
-                : ['off', 'standby']
+        const st = inputState(s, i)
         return (
           <div key={i} className={'aside-row input-row' + (x.playing ? ' playing' : '')}>
             <span className="k">
-              {i === 0 ? 'Main stream' : `Backup stream #${i}`}
+              {inputName(i)}
               <span className="hint mono input-url" title={x.url}>
                 {x.url}
               </span>
-              {!x.playing && x.note && x.note !== 'has sound' && (
-                <span className="hint">
-                  {x.note}, {ago(x.at)}
-                </span>
-              )}
-              {!x.playing && x.note === 'has sound' && <span className="hint">heard {ago(x.at)}</span>}
+              {st?.line && <span className="hint">{st.line}</span>}
             </span>
-            <span className={'pill ' + cls}>{word}</span>
+            {st && <span className={'pill ' + st.cls}>{st.word}</span>}
           </div>
         )
       })}
