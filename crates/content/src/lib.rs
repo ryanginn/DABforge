@@ -432,8 +432,9 @@ impl Programme {
         }
     }
 
-    /// The next notice that may show now (not switched off, within its hours and days).
-    fn notice(&mut self) -> Option<Vec<u8>> {
+    /// The next notice that may show now (not switched off, within its hours and days), and how
+    /// long it shows when it has a time of its own.
+    fn notice(&mut self) -> Option<(Vec<u8>, Option<u32>)> {
         let s = self.sls.as_ref()?;
         let all = s.all_notices();
         let (hour, weekday) = local_hour_weekday();
@@ -444,7 +445,7 @@ impl Programme {
         let k = (0..all.len()).map(|i| (self.notice_turn + i) % all.len()).find(|i| may(&all[*i]))?;
         self.notice_turn = k + 1;
         let img = dabforge_sls::notice_slide(s, &self.style, &self.assets, &all[k], self.dls.station_text.as_deref().unwrap_or(""));
-        Some(dabforge_sls::encode_jpeg(&img, self.budget()))
+        Some((dabforge_sls::encode_jpeg(&img, self.budget()), all[k].hold_s))
     }
 
     /// Call a few times a second.
@@ -595,8 +596,8 @@ impl Programme {
                     self.set_slide(self.song_slide.clone(), kind);
                 }
                 None if now >= self.notice_next => match self.notice() {
-                    Some(n) => {
-                        self.notice_until = Some(now + hold);
+                    Some((n, own_hold)) => {
+                        self.notice_until = Some(now + own_hold.map(|s| Duration::from_secs(u64::from(s.max(1)))).unwrap_or(hold));
                         self.set_slide(Some(n), "notice");
                     }
                     // none may show now: look again later

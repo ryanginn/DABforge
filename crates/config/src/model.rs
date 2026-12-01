@@ -1188,6 +1188,9 @@ pub struct Notice {
     /// drawn in a look: e.g. the logo of the station made for the slides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Seconds this notice shows, when not as long as the others (`notice_hold_s`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_s: Option<u32>,
     /// kept, not shown
     #[serde(default, skip_serializing_if = "is_false")]
     pub off: bool,

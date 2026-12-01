@@ -37,7 +37,16 @@ fn field_text(field: &str, text: &Option<String>, d: &Data) -> String {
 }
 
 pub fn render(t: &SlideTemplate, assets: &Assets, d: &Data, cover: Option<&RgbImage>) -> RgbImage {
-    let mut img = RgbImage::from_pixel(W, H, Rgb([18, 20, 25]));
+    render_on(RgbImage::from_pixel(W, H, Rgb([18, 20, 25])), t, assets, d, cover)
+}
+
+/// Only the texts of the template, drawn over a picture of 320x240.
+pub fn texts_over(img: RgbImage, t: &SlideTemplate, d: &Data) -> RgbImage {
+    let texts = SlideTemplate { layers: t.layers.iter().filter(|l| matches!(l, SlideLayer::Text { .. })).cloned().collect() };
+    render_on(img, &texts, &Assets::default(), d, None)
+}
+
+fn render_on(mut img: RgbImage, t: &SlideTemplate, assets: &Assets, d: &Data, cover: Option<&RgbImage>) -> RgbImage {
     for layer in &t.layers {
         match layer {
             SlideLayer::Fill { color: c } => {

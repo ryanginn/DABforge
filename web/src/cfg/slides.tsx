@@ -215,22 +215,22 @@ export function SlideRows({ p, station, name }: { p: Path; station: string; name
       </Row>
       <Row label="Logo on the slides" hint={sls.logo ? 'a square picture of its own for the slides' : "square, PNG or JPEG; the station's logo (Identity) when none is uploaded here"}>
         <span className="set-inline">
+          <Upload station={station} slot="slide-logo" label={sls.logo ? 'Replace' : 'Upload'} onDone={(path) => (drawn.clear(), set([...p, 'logo'], path))} />
           {sls.logo && (
-            <button type="button" className="btn quiet" onClick={() => set([...p, 'logo'], undefined)}>
-              Remove
+            <button type="button" className="icon bad" title="Remove the logo of the slides" onClick={() => set([...p, 'logo'], undefined)}>
+              <Trash2 size={15} />
             </button>
           )}
-          <Upload station={station} slot="slide-logo" label={sls.logo ? 'Replace' : 'Upload'} onDone={(path) => (drawn.clear(), set([...p, 'logo'], path))} />
         </span>
       </Row>
       <Row label="Wide logo" hint={sls.logo_wide ? 'used where a look has room for a wide one' : 'PNG with a transparent background, e.g. the symbol with the name beside it'}>
         <span className="set-inline">
+          <Upload station={station} slot="slide-logo-wide" label={sls.logo_wide ? 'Replace' : 'Upload'} onDone={(path) => (drawn.clear(), set([...p, 'logo_wide'], path))} />
           {sls.logo_wide && (
-            <button type="button" className="btn quiet" onClick={() => set([...p, 'logo_wide'], undefined)}>
-              Remove
+            <button type="button" className="icon bad" title="Remove the wide logo" onClick={() => set([...p, 'logo_wide'], undefined)}>
+              <Trash2 size={15} />
             </button>
           )}
-          <Upload station={station} slot="slide-logo-wide" label={sls.logo_wide ? 'Replace' : 'Upload'} onDone={(path) => (drawn.clear(), set([...p, 'logo_wide'], path))} />
         </span>
       </Row>
       <Detail>
@@ -427,16 +427,22 @@ export function NoticeRows({ p, station, name }: { p: Path; station: string; nam
                 <label>
                   <span>Picture</span>
                   <div className="set-inline start">
-                    {n.image && (
-                      <>
-                        <span className="hint mono">{String(n.image).split('/').pop()}</span>
-                        <button type="button" className="icon bad" title="Remove the picture" onClick={() => setField(i, 'image', '')}>
-                          <Trash2 size={14} />
-                        </button>
-                      </>
-                    )}
+                    {n.image && <span className="hint mono">{String(n.image).split('/').pop()}</span>}
                     <Upload station={station} slot={`notice-${i + 1}`} label={n.image ? 'Replace' : 'Upload'} onDone={(path) => setField(i, 'image', path)} />
+                    {n.image && (
+                      <button type="button" className="icon bad" title="Remove the picture" onClick={() => setField(i, 'image', '')}>
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                     <span className="hint">{n.image ? 'sent as it is, in place of the words below' : '320x240, PNG or JPEG: a slide of its own in place of the words'}</span>
+                  </div>
+                </label>
+                <label>
+                  <span>Shows for</span>
+                  <div className="set-inline start">
+                    <input type="number" className="num" min={1} placeholder={String(sls.notice_hold_s ?? 20)} value={n.hold_s ?? ''} onChange={(e) => setField(i, 'hold_s', e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))} />
+                    <span className="unit">s</span>
+                    <span className="hint">empty: as long as the other notices</span>
                   </div>
                 </label>
                 <label>

@@ -524,7 +524,14 @@ async fn render_look(State(app): State<Arc<App>>, Json(mut r): Json<LookReq>) ->
                     clock: None,
                     station: r.name.clone(),
                 };
-                dabforge_sls::song_with(&style, &assets, &artist, &title, cover.as_deref(), &extra)
+                match &r.sls.template {
+                    // as on air: the station's own design of the song slide
+                    Some(t) => {
+                        let d = dabforge_sls::template::Data { artist: &artist, title: &title, label: &style.now_label, station: &r.name, lines: &r.sls.notice_lines };
+                        dabforge_sls::template::render(t, &assets, &d, cover.as_deref())
+                    }
+                    None => dabforge_sls::song_with(&style, &assets, &artist, &title, cover.as_deref(), &extra),
+                }
             }
         };
         dabforge_sls::encode_jpeg(&img, r.sls.max_bytes.unwrap_or(50_000))

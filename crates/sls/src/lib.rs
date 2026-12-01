@@ -57,20 +57,23 @@ pub fn slide_budget(pad_len: usize, seconds: f32) -> usize {
     ((per_s * seconds) as usize).clamp(4_000, 50_000)
 }
 
-/// The slide of a notice as it goes on air: its own picture when it has one, else the notice
-/// template of the station (text fields line1..line5 the parts of the notice) when there is one,
-/// else the notice in its look. `station`: the station's own text, for a template that shows it.
+/// The slide of a notice as it goes on air: its own picture when it has one (with the words of the
+/// notice over it where the notice template of the station puts its texts), else that template
+/// (text fields line1..line5 the parts of the notice) when there is one, else the notice in its
+/// look. `station`: the station's own text, for a template that shows it.
 pub fn notice_slide(sls: &dabforge_config::Sls, style: &Style, assets: &Assets, n: &dabforge_config::Notice, station: &str) -> RgbImage {
+    let lines = [&n.label, &n.headline, &n.line, &n.big, &n.footer].map(|t| t.to_string());
+    let d = template::Data { label: &style.now_label, station, lines: &lines, ..Default::default() };
     let own = n.image.as_deref().filter(|p| !p.trim().is_empty()).and_then(|p| std::fs::read(p).ok()).and_then(|b| load_rgb(&b));
     if let Some(img) = own {
-        return if img.dimensions() == (W, H) { img } else { draw::crop_to(&img, W, H) };
+        let img = if img.dimensions() == (W, H) { img } else { draw::crop_to(&img, W, H) };
+        return match &sls.notice_template {
+            Some(t) => template::texts_over(img, t, &d),
+            None => img,
+        };
     }
     match &sls.notice_template {
-        Some(t) => {
-            let lines = [&n.label, &n.headline, &n.line, &n.big, &n.footer].map(|t| t.to_string());
-            let d = template::Data { label: &style.now_label, station, lines: &lines, ..Default::default() };
-            template::render(t, assets, &d, None)
-        }
+        Some(t) => template::render(t, assets, &d, None),
         None => notice(style, assets, n),
     }
 }
@@ -136,6 +139,28 @@ mod tests {
         sls.notice_template = Some(dabforge_config::SlideTemplate { layers: vec![dabforge_config::SlideLayer::Fill { color: "#203040".into() }] });
         assert_eq!(notice_slide(&sls, &st, &assets, &words, "").get_pixel(5, 5), &image::Rgb([0x20, 0x30, 0x40]));
         assert_eq!(notice_slide(&sls, &st, &assets, &picture, "").get_pixel(5, 5), &image::Rgb([10, 200, 30]), "a picture goes before the template");
+        // the words of a notice with a picture: over it, where the template has its texts
+        let mut t = sls.notice_template.clone().unwrap();
+        t.layers.push(dabforge_config::SlideLayer::Text {
+            field: "line1".into(),
+            text: None,
+            font: String::new(),
+            size: 40,
+            min_size: 40,
+            color: "#ffffff".into(),
+            x: 0,
+            y: 40,
+            w: 320,
+            align: "left".into(),
+            lines: 1,
+            upper: false,
+            spacing: 0.0,
+        });
+        sls.notice_template = Some(t);
+        let labelled = dabforge_config::Notice { label: "MMMM".into(), ..picture.clone() };
+        let img = notice_slide(&sls, &st, &assets, &labelled, "");
+        assert_eq!(img.get_pixel(300, 200), &image::Rgb([10, 200, 30]), "the picture stays under the words");
+        assert!(img.enumerate_pixels().filter(|(_, y, _)| *y < 45).any(|(_, _, p)| p.0.iter().all(|&c| c > 240)), "the label is written over it");
         // else its look
         sls.notice_template = None;
         assert_eq!(notice_slide(&sls, &st, &assets, &words, ""), notice(&st, &assets, &words));
