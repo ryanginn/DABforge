@@ -85,7 +85,8 @@ export function App() {
         return again()
       }
       if (stop) return
-      const url = new URL('./api/live', location.href)
+      // not ./api/live: see the route on the server
+      const url = new URL('./api/live/ws', location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       ws = new WebSocket(url)
       ws.onmessage = (e) => {

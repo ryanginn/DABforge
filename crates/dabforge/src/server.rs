@@ -1050,7 +1050,10 @@ pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
     let addr = app.run().config.web.listen.clone();
     let router = Router::new()
         .route("/api/state", get(state))
-        .route("/api/live", get(live))
+        // not "/api/live": a browser opens a WebSocket without a Referer, and a GET of exactly that
+        // address without one is what an intrusion prevention rule takes for a known piece of
+        // malware calling home, so the browser of the panel was blocked
+        .route("/api/live/ws", get(live))
         .route("/api/mux/{id}/slide/{sid}", get(slide))
         .route("/api/outputs", get(outputs))
         .route("/api/slide/render", axum::routing::post(render_slide))
