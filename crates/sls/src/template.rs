@@ -47,6 +47,8 @@ pub fn texts_over(img: RgbImage, t: &SlideTemplate, d: &Data) -> RgbImage {
 }
 
 fn render_on(mut img: RgbImage, t: &SlideTemplate, assets: &Assets, d: &Data, cover: Option<&RgbImage>) -> RgbImage {
+    // the baseline of the last line of text drawn so far, for a text that follows it
+    let mut last_line: Option<f32> = None;
     for layer in &t.layers {
         match layer {
             SlideLayer::Fill { color: c } => {
@@ -104,7 +106,7 @@ fn render_on(mut img: RgbImage, t: &SlideTemplate, assets: &Assets, d: &Data, co
                 let mask = draw::rounded_mask((*w).max(1), (*h).max(1), *radius);
                 draw::fill_masked(&mut img, color(c), &mask, *x, *y, opacity.clamp(0.0, 1.0));
             }
-            SlideLayer::Text { field, text, font, size, min_size, color: c, x, y, w, align, lines, upper, spacing } => {
+            SlideLayer::Text { field, text, font, size, min_size, color: c, x, y, w, align, lines, upper, spacing, follow } => {
                 let mut s = field_text(field, text, d);
                 if *upper {
                     s = s.to_uppercase();
@@ -114,7 +116,10 @@ fn render_on(mut img: RgbImage, t: &SlideTemplate, assets: &Assets, d: &Data, co
                 }
                 let f = Font::get(if font.is_empty() { "montserrat-extrabold" } else { font });
                 let (ls, sz) = f.fit_lines(&s, *w as f32, *size, (*min_size).min(*size), usize::from((*lines).max(1)));
-                let mut base = *y as f32;
+                let mut base = match (follow, last_line) {
+                    (true, Some(l)) => l + *y as f32,
+                    _ => *y as f32,
+                };
                 for l in ls {
                     let lw = if *spacing > 0.0 { f.spaced_width(sz, &l, *spacing) } else { f.width(sz, &l) };
                     let lx = match align.as_str() {
@@ -127,6 +132,7 @@ fn render_on(mut img: RgbImage, t: &SlideTemplate, assets: &Assets, d: &Data, co
                     } else {
                         f.draw(&mut img, sz, lx, base, &l, color(c));
                     }
+                    last_line = Some(base);
                     base += (sz * 1.15).round();
                 }
             }
@@ -137,7 +143,7 @@ fn render_on(mut img: RgbImage, t: &SlideTemplate, assets: &Assets, d: &Data, co
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn text_x(field: &str, font: &str, size: u32, min: u32, color: &str, x: i32, y: i32, w: u32, align: &str, lines: u8, upper: bool, spacing: f32) -> SlideLayer {
-    SlideLayer::Text { field: field.into(), text: None, font: font.into(), size, min_size: min, color: color.into(), x, y, w, align: align.into(), lines, upper, spacing }
+    SlideLayer::Text { field: field.into(), text: None, font: font.into(), size, min_size: min, color: color.into(), x, y, w, align: align.into(), lines, upper, spacing, follow: false }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -123,6 +123,39 @@ mod tests {
     }
 
     #[test]
+    fn a_text_that_follows_sits_right_under_the_one_before() {
+        let text = |field: &str, color: &str, y: i32, lines: u8, follow: bool| dabforge_config::SlideLayer::Text {
+            field: field.into(),
+            text: None,
+            font: String::new(),
+            size: 20,
+            min_size: 20,
+            color: color.into(),
+            x: 10,
+            y,
+            w: 150,
+            align: "left".into(),
+            lines,
+            upper: false,
+            spacing: 0.0,
+            follow,
+        };
+        let t = dabforge_config::SlideTemplate {
+            layers: vec![dabforge_config::SlideLayer::Fill { color: "#000000".into() }, text("artist", "#ffffff", 40, 2, false), text("title", "#ff0000", 30, 1, true)],
+        };
+        // the first row with red in it: the top of the title
+        let top = |artist: &str| {
+            let d = template::Data { artist, title: "Title", ..Default::default() };
+            let img = template::render(&t, &Assets::default(), &d, None);
+            (0..H).find(|&y| (0..W).any(|x| matches!(img.get_pixel(x, y).0, [r, g, b] if r > 200 && g < 60 && b < 60))).unwrap()
+        };
+        let (one, two) = (top("Short"), top("An artist with a name long enough for two lines"));
+        // one line of 20 px further down (23 px from baseline to baseline), no gap left for a line not there
+        assert!((22..=24).contains(&(two - one)), "{one} {two}");
+        assert!(one < 60, "right under the one line of the artist: {one}");
+    }
+
+    #[test]
     fn a_notice_is_its_own_picture_else_the_template_else_its_look() {
         let dir = std::env::temp_dir().join(format!("dabforge-notice-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -155,6 +188,7 @@ mod tests {
             lines: 1,
             upper: false,
             spacing: 0.0,
+            follow: false,
         });
         sls.notice_template = Some(t);
         let labelled = dabforge_config::Notice { label: "MMMM".into(), ..picture.clone() };

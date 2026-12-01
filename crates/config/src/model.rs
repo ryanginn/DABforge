@@ -1511,6 +1511,10 @@ pub enum SlideLayer {
         /// letter spacing in pixels
         #[serde(default)]
         spacing: f32,
+        /// `y` counts from the last line of the text drawn before (baseline to baseline), not from
+        /// the top: a title stays right under an artist whether that takes one line or two.
+        #[serde(default, skip_serializing_if = "is_false")]
+        follow: bool,
     },
 }
 
