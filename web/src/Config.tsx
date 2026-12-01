@@ -7,6 +7,7 @@ import { AboutPage } from './cfg/about'
 import { LoginsPage } from './cfg/pages'
 import { placeRoute } from './cfg/model'
 import { Card, Row, Seg } from './cfg/ui'
+import { merge3, same } from './merge'
 
 export interface Editor {
   cfg: J | null
@@ -67,12 +68,21 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     load()
   }, [])
-  // saved elsewhere meanwhile (the slide editor, another browser)?
+  // saved elsewhere meanwhile (the slide editor, another browser, a script)? Nothing edited here:
+  // take it, so that this page shows what is saved. Edited here: say so; saving puts the changes
+  // made here onto it.
   useEffect(() => {
-    if (!dirty) return
     const t = setInterval(async () => {
       const r = await fetch('./api/config')
-      if (r.ok) setChangedElsewhere(JSON.stringify(await r.json()) !== JSON.stringify(orig))
+      if (!r.ok) return
+      const now = await r.json()
+      if (same(now, orig)) setChangedElsewhere(false)
+      else if (dirty) setChangedElsewhere(true)
+      else {
+        setCfg(now)
+        setOrig(now)
+        setPast([])
+      }
     }, 15000)
     return () => clearInterval(t)
   }, [dirty, orig])
@@ -122,7 +132,22 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     last.current = { key: '', at: 0 }
   }
   const save = async () => {
-    const r = await fetch('./api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) })
+    // the changes made here, onto the config as it is saved now: what others saved meanwhile stays
+    let body = cfg
+    const now = await fetch('./api/config')
+    if (now.ok) {
+      const theirs = await now.json()
+      if (!same(theirs, orig)) {
+        const m = merge3(orig, cfg, theirs)
+        if (m.conflicts.length) {
+          setChangedElsewhere(true)
+          setMsg({ ok: false, text: `Not saved: the saved config changed meanwhile in the same places (${m.conflicts.slice(0, 3).join('; ')}). Load the saved one and make the change again.` })
+          return
+        }
+        body = m.value
+      }
+    }
+    const r = await fetch('./api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const text = await r.text()
     let v: { issues: Issue[] } | null = null
     try {
@@ -182,7 +207,7 @@ export function ConfigBanners() {
     <>
       {e.changedElsewhere && (
         <div className="banner warn">
-          The saved config changed since you started (slide editor or another browser); saving overwrites that.{' '}
+          The saved config changed since you started (another browser, the slide editor or the API). Saving keeps that and adds your changes.{' '}
           <button className="link" onClick={e.load}>
             Load the saved one
           </button>

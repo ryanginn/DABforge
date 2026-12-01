@@ -156,7 +156,7 @@ export function Changes({ go }: { go: (p: string) => void }) {
                   </button>
                 </div>
               )}
-              {e.changedElsewhere && <div className="changes-note warn">The saved config changed meanwhile (another browser); saving overwrites that.</div>}
+              {e.changedElsewhere && <div className="changes-note warn">The saved config changed meanwhile (another browser or the API); saving keeps that and adds these changes.</div>}
               {e.msg && !e.msg.ok && <div className="changes-note bad">{e.msg.text}</div>}
               <div className="changes-foot">
                 <button className="btn" disabled={!e.canUndo} onClick={e.undo}>

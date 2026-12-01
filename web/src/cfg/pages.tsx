@@ -1202,7 +1202,7 @@ export function AnnouncementsPage({ mi, go }: { mi: number; go: Go }) {
     <>
       <Head
         title="Announcements"
-        sub={`of ${m.label || m.id}: switched on air from the Muxes page or the API`}
+        sub={`of ${m.label || m.id}: started and stopped on the mux page (Linking, On air now) or with the API`}
         right={
           <button className="btn" onClick={() => go(`muxes/${mi}/linking`)}>
             Back to the mux

@@ -125,6 +125,8 @@ export interface MuxStats {
   clients: { addr: string; output: string; forS: number; bytes: number }[]
   /** the silence guard holds the outputs since then (seconds since 1970), waiting for these stations */
   held?: { since: number; sources: string[]; startAfterS: number }
+  /** announcements on air now: one type of one cluster each */
+  announcing?: { cluster: number; type: string; service: string; leftS: number }[]
 }
 
 export interface InputView {

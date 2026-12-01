@@ -124,7 +124,7 @@ fn decode(m: &mut Multiplexer, frames: usize) -> Ensemble {
 fn ensemble_decodes_as_configured() {
     let cfg = Config::from_toml(CFG).unwrap();
     let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
-    // 10 s of frames: labels go out once a second, links every 10 s
+    // 10 s of frames: labels go out once a second, links every 4 s
     let e = decode(&mut m, 450);
     eprintln!(
         "decoded: eid {:?} ecc {:?} lto {:?} label {:?} services {:?} subch {:?} linkage {} fi {} oe {} time {:?}",
@@ -522,4 +522,45 @@ fn a_full_queue_drops_whole_superframes() {
     assert_eq!((dropped, inp.buffered()), (5, 9));
     assert_eq!(inp.frame(3).unwrap()[0], 6);
     assert_eq!(inp.dropped(), 5);
+}
+
+#[test]
+fn announcements_of_one_cluster_go_as_one_switch() {
+    let t0 = Instant::now();
+    let ann = |cluster: u8, bit: u16, subch_id: u8, secs: u64| Announcement { cluster, flags: 1 << bit, subch_id, until: t0 + Duration::from_secs(secs), ended_at: None };
+    // traffic and news in cluster 1 on one station, an alarm on another
+    let mut list = vec![ann(1, 1, 4, 60), ann(1, 4, 4, 120), ann(255, 0, 2, 30)];
+    let on = switches(&mut list, t0);
+    assert_eq!(on.iter().map(|s| (s.cluster, s.flags, s.subch_id)).collect::<Vec<_>>(), [(1, 0b1_0010, 4), (255, 1, 2)]);
+    // traffic stopped by hand: news goes on alone
+    list[0].ended_at = Some(t0);
+    assert_eq!(switches(&mut list, t0)[0].flags, 0b1_0000);
+    // the alarm and news past their time: sent as ended for a few seconds, then gone
+    let later = t0 + Duration::from_secs(121);
+    let ended = switches(&mut list, later);
+    assert_eq!(ended.iter().map(|s| (s.cluster, s.flags)).collect::<Vec<_>>(), [(1, 0), (255, 0)]);
+    assert!(switches(&mut list, later + Duration::from_secs(4)).is_empty() && list.is_empty());
+    // a type started on another station takes the cluster there
+    let mut list = vec![ann(1, 1, 4, 60), ann(1, 5, 7, 60)];
+    assert_eq!(switches(&mut list, t0).iter().map(|s| (s.flags, s.subch_id)).collect::<Vec<_>>(), [(0b10_0010, 7)]);
+}
+
+#[test]
+fn linking_and_frequencies_come_every_four_seconds() {
+    let cfg = Config::from_toml(CFG).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    let mut at: std::collections::BTreeMap<u8, Vec<u64>> = Default::default();
+    for i in 0..1000u64 {
+        let (fic, _) = m.next(1_764_400_000_000 + i * 24);
+        for (ext, _, _) in figs0(&fic) {
+            if matches!(ext, 6 | 21 | 24) {
+                at.entry(ext).or_default().push(i);
+            }
+        }
+    }
+    for ext in [6u8, 21, 24] {
+        let frames = &at[&ext];
+        let longest = frames.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(0).max(frames[0]);
+        assert!(longest * 24 <= 4_200, "FIG 0/{ext}: {} ms between", longest * 24);
+    }
 }

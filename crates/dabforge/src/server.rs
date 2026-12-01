@@ -374,7 +374,8 @@ async fn sources(State(app): State<Arc<App>>) -> Json<Vec<crate::encoders::Sourc
 struct Announce {
     /// service id of the mux (its audio carries the announcement)
     service: String,
-    /// cluster id; 255 for an alarm
+    /// cluster id; an alarm always goes in cluster 255
+    #[serde(default)]
     cluster: u8,
     /// "traffic", "news", ... or "alarm"
     #[serde(rename = "type")]
@@ -387,11 +388,23 @@ struct Announce {
     confirm: String,
 }
 
+/// Start one type of announcement in a cluster. Types of one cluster run side by side on one
+/// station: a type started on another station ends those of its cluster that ran elsewhere.
 async fn announce(State(app): State<Arc<App>>, Path(id): Path<String>, Json(a): Json<Announce>) -> (StatusCode, String) {
     let run = app.run();
     let Some(m) = run.muxes.iter().find(|m| m.id == id) else { return (StatusCode::NOT_FOUND, "no such mux".into()) };
     let Some(flags) = dabforge_mux::plan::ann_bit(&a.kind) else { return (StatusCode::BAD_REQUEST, "unknown announcement type".into()) };
-    if a.kind == "alarm" || a.cluster == 0xFF {
+    let alarm = flags == 1;
+    let cluster = if alarm { 0xFF } else { a.cluster };
+    if a.seconds == Some(0) {
+        let n = stop_announcements(m, Some(cluster), Some(flags));
+        crate::events::log("announcement", format!("{id}: {} cluster {cluster} stopped", a.kind));
+        return (StatusCode::OK, format!("ok, {n} stopped"));
+    }
+    if cluster == 0 || (cluster == 0xFF) != alarm {
+        return (StatusCode::BAD_REQUEST, "cluster 1..254 (255 is the alarm)".into());
+    }
+    if alarm {
         if !m.alarm {
             return (StatusCode::FORBIDDEN, "alarm announcements are not enabled for this mux".into());
         }
@@ -404,18 +417,65 @@ async fn announce(State(app): State<Arc<App>>, Path(id): Path<String>, Json(a): 
     };
     let secs = a.seconds.unwrap_or(120).min(1800);
     let mut list = m.announcements.lock();
-    if secs == 0 {
-        // ended: receivers get the end for a few seconds
-        let now = std::time::Instant::now();
-        for x in list.iter_mut().filter(|x| x.cluster == a.cluster) {
-            x.ended_at.get_or_insert(now);
-        }
-    } else {
-        list.retain(|x| x.cluster != a.cluster);
-        list.push(dabforge_mux::Announcement { cluster: a.cluster, flags, subch_id: subch, until: std::time::Instant::now() + std::time::Duration::from_secs(secs), ended_at: None });
-    }
-    crate::events::log("announcement", format!("{id}: {} cluster {} on {} for {secs} s", a.kind, a.cluster, a.service));
+    // the same type again starts it anew; the cluster on another station moves there
+    list.retain(|x| x.cluster != cluster || (x.flags != flags && x.subch_id == subch));
+    list.push(dabforge_mux::Announcement { cluster, flags, subch_id: subch, until: std::time::Instant::now() + std::time::Duration::from_secs(secs), ended_at: None });
+    crate::events::log("announcement", format!("{id}: {} cluster {cluster} on {} for {secs} s", a.kind, a.service));
     (StatusCode::OK, "ok".into())
+}
+
+#[derive(serde::Deserialize, Default)]
+struct StopAnnouncement {
+    /// only this cluster (else all)
+    #[serde(default)]
+    cluster: Option<u8>,
+    /// only this type (else all of the cluster)
+    #[serde(default, rename = "type")]
+    kind: Option<String>,
+}
+
+/// End announcements that run: receivers are told they ended and go back.
+fn stop_announcements(m: &crate::muxrt::MuxRt, cluster: Option<u8>, flags: Option<u16>) -> usize {
+    let now = std::time::Instant::now();
+    let mut list = m.announcements.lock();
+    let mut n = 0;
+    for x in list.iter_mut().filter(|x| x.ended_at.is_none() && cluster.is_none_or(|c| x.cluster == c) && flags.is_none_or(|f| x.flags == f)) {
+        x.ended_at = Some(now);
+        n += 1;
+    }
+    n
+}
+
+/// Stop announcements: all of them, those of a cluster, or one type (`{"type": "alarm"}` ends the
+/// alarm). Needs no confirmation.
+async fn announce_stop(State(app): State<Arc<App>>, Path(id): Path<String>, body: Option<Json<StopAnnouncement>>) -> (StatusCode, String) {
+    let run = app.run();
+    let Some(m) = run.muxes.iter().find(|m| m.id == id) else { return (StatusCode::NOT_FOUND, "no such mux".into()) };
+    let Json(s) = body.unwrap_or_default();
+    let flags = match s.kind.as_deref() {
+        Some(k) => match dabforge_mux::plan::ann_bit(k) {
+            Some(f) => Some(f),
+            None => return (StatusCode::BAD_REQUEST, "unknown announcement type".into()),
+        },
+        None => None,
+    };
+    let cluster = if flags == Some(1) { Some(0xFF) } else { s.cluster };
+    let n = stop_announcements(m, cluster, flags);
+    let what = match (&s.kind, cluster) {
+        (Some(k), Some(c)) => format!("{k} cluster {c}"),
+        (Some(k), None) => k.clone(),
+        (None, Some(c)) => format!("cluster {c}"),
+        (None, None) => "all".into(),
+    };
+    crate::events::log("announcement", format!("{id}: {what} stopped ({n} ran)"));
+    (StatusCode::OK, format!("ok, {n} stopped"))
+}
+
+/// The announcements that run now on a mux.
+async fn announcements(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Json<Vec<crate::muxrt::Announcing>>, (StatusCode, String)> {
+    let run = app.run();
+    let Some(m) = run.muxes.iter().find(|m| m.id == id) else { return Err((StatusCode::NOT_FOUND, "no such mux".into())) };
+    Ok(Json(m.announcing()))
 }
 
 #[derive(serde::Deserialize)]
@@ -776,7 +836,16 @@ async fn metrics(State(app): State<Arc<App>>) -> Response {
 
 async fn muxes(State(app): State<Arc<App>>) -> Json<Vec<crate::muxrt::MuxStats>> {
     let run = app.run();
-    Json(run.muxes.iter().map(|m| m.stats.lock().clone()).collect())
+    Json(
+        run.muxes
+            .iter()
+            .map(|m| {
+                let mut st = m.stats.lock().clone();
+                st.announcing = m.announcing();
+                st
+            })
+            .collect(),
+    )
 }
 
 #[derive(Serialize)]
@@ -1087,7 +1156,8 @@ pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
         .route("/api/events", get(events))
         .route("/api/config/export", get(export_config))
         .route("/metrics", get(metrics))
-        .route("/api/mux/{id}/announce", axum::routing::post(announce))
+        .route("/api/mux/{id}/announce", get(announcements).post(announce))
+        .route("/api/mux/{id}/announce/stop", axum::routing::post(announce_stop))
         .route("/api/mux/{id}/service/{service}", axum::routing::post(enable_service))
         .route("/api/sources", get(sources))
         .route("/api/output/{source}/{output}/slide", get(output_slide))

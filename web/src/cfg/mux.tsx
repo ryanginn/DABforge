@@ -9,6 +9,7 @@ import { Detail, PageLayout, useDetails } from '../layout'
 import { tuneListen, useListen } from '../listen'
 import type { Data } from '../pages'
 import type { LiveService, MuxView } from '../types'
+import { AnnounceNow } from './announce'
 import { liveOf } from './live'
 import { CHANNELS, CODECS, DATA_KINDS, cuOf, dataOf, host, mapOf, nextSubch, partnerOfTake, planOf, stationOf, svcLabel, takeOf } from './model'
 import { AddStationToMux, Gone, Head, LinkingByHand, NameRows, addData, type Go } from './pages'
@@ -720,9 +721,11 @@ function EpgTab({ mi, m, go }: { mi: number; m: J; go: Go }) {
 
 /* ---------- linking ---------- */
 
-function LinkingTab({ mi, m, go }: { mi: number; m: J; go: Go }) {
+function LinkingTab({ mi, m, go, d }: { mi: number; m: J; go: Go; d: Data }) {
   const { cfg } = useEd()
   const p: Path = ['mux', mi]
+  // the mux as it runs here: announcements are started on it
+  const live = d.muxes.find((x) => x.id === m.id)
   const rows = ((m.service ?? []) as J[])
     .filter((s) => s.station)
     .map((s) => {
@@ -801,6 +804,7 @@ function LinkingTab({ mi, m, go }: { mi: number; m: J; go: Go }) {
           <TogF p={[...p, 'alarm']} />
         </Row>
       </Card>
+      {live && <AnnounceNow m={m} live={live} />}
     </>
   )
 }
@@ -913,6 +917,7 @@ export function MuxPage({ mi, tab, go, d }: { mi: number; tab: string; go: Go; d
     linking: [
       ['linking', 'Linking'],
       ['announcements', 'Announcements'],
+      ['announce-now', 'On air now'],
     ],
     mux: [['mux', 'Mux']],
   }
@@ -961,7 +966,7 @@ export function MuxPage({ mi, tab, go, d }: { mi: number; tab: string; go: Go; d
         {cur === 'stations' && <StationsTab mi={mi} m={m} go={go} d={d} />}
         {cur === 'outputs' && <OutputsTab p={['mux', mi]} m={m} d={d} />}
         {cur === 'epg' && <EpgTab mi={mi} m={m} go={go} />}
-        {cur === 'linking' && <LinkingTab mi={mi} m={m} go={go} />}
+        {cur === 'linking' && <LinkingTab mi={mi} m={m} go={go} d={d} />}
         {cur === 'mux' && <MuxTab mi={mi} m={m} go={go} />}
       </PageLayout>
     </>

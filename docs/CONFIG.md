@@ -236,7 +236,7 @@ frequencies = ["98.1"]       # MHz
 sid = "0x3101"
 ensembles = ["0x3002"]
 
-[[mux.announcement]]         # FIG 0/18; switched with POST /api/mux/<id>/announce
+[[mux.announcement]]         # FIG 0/18; switched in the web UI (mux, Linking) or the API below
 cluster = 1
 types = ["traffic", "news"]
 services = ["one"]
@@ -246,6 +246,22 @@ sources = ["one", "two"]     # `source = "one"` works too
 when = "all"                 # all (default): every one silent; any: one of them silent
 stop_after_s = 300
 start_after_s = 10
+```
+
+Announcements on air (admin login). Each type of a cluster starts and stops on its own; the types
+of one cluster run on one station at a time. An alarm always goes in cluster 255 and needs
+`alarm = true` on the mux.
+
+```sh
+# start traffic in cluster 1 on the audio of "one", for 120 s (at most 1800)
+curl -u admin:… -H 'Content-Type: application/json' \
+  -d '{"service":"one","cluster":1,"type":"traffic","seconds":120}' http://host:9090/api/mux/main/announce
+# an alarm: every radio on the mux switches, listeners cannot cancel it
+  -d '{"service":"one","type":"alarm","seconds":60,"confirm":"ALARM"}'   …/announce
+# stop: one type, a cluster, or everything (no body); the alarm with {"type":"alarm"}
+  -d '{"cluster":1,"type":"traffic"}'                                   …/announce/stop
+# what runs now
+curl -u admin:… http://host:9090/api/mux/main/announce
 ```
 
 ## Sources and encoder outputs

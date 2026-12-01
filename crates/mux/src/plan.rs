@@ -112,6 +112,15 @@ pub struct Plan {
 }
 
 /// Announcement type to its bit in ASu / ASw (EN 300 401 table 14).
+/// The name of an announcement type by its flag (one bit).
+pub fn ann_name(flag: u16) -> Option<&'static str> {
+    const NAMES: [&str; 11] = ["alarm", "traffic", "transport", "warning", "news", "weather", "event", "special", "programme", "sport", "finance"];
+    if flag.count_ones() != 1 {
+        return None;
+    }
+    NAMES.get(flag.trailing_zeros() as usize).copied()
+}
+
 pub fn ann_bit(t: &str) -> Option<u16> {
     let b = match t.to_ascii_lowercase().as_str() {
         "alarm" => 0,

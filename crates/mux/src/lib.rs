@@ -37,15 +37,47 @@ pub struct SubStats {
     pub dropped: u64,
 }
 
-/// An announcement switched on from outside (API, playout); it ends by itself after `until`.
+/// An announcement switched on from outside (API, playout, the web UI): one type in one cluster.
+/// It ends by itself after `until`, or earlier when it is stopped.
 #[derive(Debug, Clone)]
 pub struct Announcement {
     pub cluster: u8,
+    /// the flag of its type (one bit)
     pub flags: u16,
     pub subch_id: u8,
     pub until: std::time::Instant,
     /// sent as ended for a few seconds after it ends
     pub ended_at: Option<std::time::Instant>,
+}
+
+/// Seconds an ended announcement is still sent as ended, for receivers to go back.
+const ENDED_S: u64 = 3;
+
+/// What goes on air for the announcements now: one switch per cluster, the flags of all its types
+/// that run, on the sub-channel of the one started last. A cluster whose types have all ended is
+/// sent with no flags for a few seconds. Announcements past their time end here.
+pub fn switches(list: &mut Vec<Announcement>, now: std::time::Instant) -> Vec<fig::Switch> {
+    for x in list.iter_mut() {
+        if x.ended_at.is_none() && now >= x.until {
+            x.ended_at = Some(now);
+        }
+    }
+    list.retain(|x| x.ended_at.is_none_or(|t| now.duration_since(t).as_secs() < ENDED_S));
+    let mut out: Vec<fig::Switch> = Vec::new();
+    for x in list.iter() {
+        let on = x.ended_at.is_none();
+        match out.iter_mut().find(|s| s.cluster == x.cluster) {
+            Some(s) => {
+                // the list is in the order they started: the last one gives the sub-channel
+                if on {
+                    s.flags |= x.flags;
+                    s.subch_id = x.subch_id;
+                }
+            }
+            None => out.push(fig::Switch { cluster: x.cluster, flags: if on { x.flags } else { 0 }, subch_id: x.subch_id, new: true }),
+        }
+    }
+    out
 }
 
 /// Timestamps of the frames (ODR's MuxTime): whole seconds and the 24 ms steps within them.
@@ -285,15 +317,8 @@ impl Multiplexer {
             self.apply_pending();
         }
         let switches: Vec<fig::Switch> = {
-            let now = std::time::Instant::now();
             let mut a = self.announcements.lock();
-            for x in a.iter_mut() {
-                if x.ended_at.is_none() && now >= x.until {
-                    x.ended_at = Some(now);
-                }
-            }
-            a.retain(|x| x.ended_at.is_none_or(|t| now.duration_since(t).as_secs() < 3));
-            a.iter().map(|x| fig::Switch { cluster: x.cluster, flags: if x.ended_at.is_some() { 0 } else { x.flags }, subch_id: x.subch_id, new: true }).collect()
+            switches(&mut a, std::time::Instant::now())
         };
         // the services signalled: all but the hidden ones (their sub-channels stay as they are)
         {

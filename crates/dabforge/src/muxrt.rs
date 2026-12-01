@@ -75,6 +75,22 @@ pub struct MuxStats {
     /// the silence guard holds the outputs: nothing goes to the receivers
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held: Option<Held>,
+    /// announcements on air now
+    pub announcing: Vec<Announcing>,
+}
+
+/// One type of announcement on air.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Announcing {
+    pub cluster: u8,
+    /// "traffic", "news", ... or "alarm"
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// the service that carries it
+    pub service: String,
+    /// seconds until it ends by itself
+    pub left_s: u64,
 }
 
 /// Outputs held by the silence guard.
@@ -345,6 +361,24 @@ fn make_input(mux: &str, s: &Subchannel, w: &mut Wiring) -> (Box<dyn SubInput>, 
             };
             (input, SubRt { cfg: s.clone(), queue: None, stop })
         }
+    }
+}
+
+impl MuxRt {
+    /// The announcements that run now (not those that are being sent as ended).
+    pub fn announcing(&self) -> Vec<Announcing> {
+        let now = Instant::now();
+        self.announcements
+            .lock()
+            .iter()
+            .filter(|x| x.ended_at.is_none() && x.until > now)
+            .map(|x| Announcing {
+                cluster: x.cluster,
+                kind: dabforge_mux::plan::ann_name(x.flags).unwrap_or("?").into(),
+                service: self.service_subch.iter().find(|(_, c)| *c == x.subch_id).map(|(s, _)| s.clone()).unwrap_or_default(),
+                left_s: x.until.duration_since(now).as_secs_f32().ceil() as u64,
+            })
+            .collect()
     }
 }
 

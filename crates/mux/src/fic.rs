@@ -1,6 +1,7 @@
 //! FIC of one 24 ms frame: three FIBs (30 bytes of FIGs, end marker, CRC) filled from a carousel.
 //! FIG 0/0 opens the first FIB of every fourth frame; the MCI (0/1, 0/2, 0/3, 0/8) comes about ten
-//! times a second, labels and user applications once a second, linking and frequencies every 10 s.
+//! times a second, labels and user applications once a second, linking and frequencies every 4 s
+//! (as the national broadcasters send them: a radio that tunes in links the station to FM soon).
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -51,7 +52,7 @@ fn crc16(data: &[u8]) -> u16 {
 impl Fic {
     pub fn new() -> Self {
         let job = |kind, ms| Job { kind, period: Duration::from_millis(ms), next: Duration::ZERO, queue: VecDeque::new() };
-        Self { jobs: vec![job(Kind::Mci, 96), job(Kind::NextMci, 480), job(Kind::Labels, 1000), job(Kind::Apps, 1000), job(Kind::Info, 1000), job(Kind::Time, 1000), job(Kind::Links, 10_000)] }
+        Self { jobs: vec![job(Kind::Mci, 96), job(Kind::NextMci, 480), job(Kind::Labels, 1000), job(Kind::Apps, 1000), job(Kind::Info, 1000), job(Kind::Time, 1000), job(Kind::Links, 4_000)] }
     }
 
     /// Drops what is queued: the FIGs of a configuration that just ended must not go out.
