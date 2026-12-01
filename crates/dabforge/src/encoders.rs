@@ -41,6 +41,8 @@ pub struct SourceStats {
     pub underruns: u64,
     /// times the sound jumped ahead to the delay (the burst of a new connection, a stall)
     pub skips: u64,
+    /// which backup plays and why, while one does ("backup 1: the main stream silent for 20 s")
+    pub backup: Option<String>,
 }
 
 #[derive(Clone)]
@@ -297,8 +299,12 @@ pub fn start(
                     }
                 }
                 if n % 8 == 0 {
-                    let r = ring.lock();
+                    let mut r = ring.lock();
+                    for line in r.news.drain(..) {
+                        crate::events::log("input", format!("{id}: {line}"));
+                    }
                     let mut s = st.lock();
+                    s.backup = (r.input > 0).then(|| format!("backup {}{}", r.input, r.backup_why.as_deref().map(|w| format!(": {w}")).unwrap_or_default()));
                     s.connected = r.connected;
                     // what is shown names the address without the login in it
                     s.url = dabforge_config::hide_logins(&r.url);

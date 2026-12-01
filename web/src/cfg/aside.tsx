@@ -130,6 +130,7 @@ export function StationAside({ st, d }: { st: J; d: Data }) {
       {src && (
         <div className="aside-card">
           <h3>Stream coming in</h3>
+          {src.backup && <div className="warn-text">{src.backup[0].toUpperCase() + src.backup.slice(1)}</div>}
           <div className="hint">{src.error ?? `${src.codec}, ${(src.fillMs / 1000).toFixed(1)} s buffered${src.delayMs ? ` (kept at ${(src.delayMs / 1000).toFixed(1)} s)` : ''}${src.underruns ? `, ran dry ${src.underruns} times` : ''}${src.reconnects ? `, ${src.reconnects} reconnects` : ''}`}</div>
           <div className="aside-rows">
             <div className="aside-row">

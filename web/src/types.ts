@@ -148,4 +148,6 @@ export interface SourceStats {
   /** the delay behind the live edge that is kept, and how often it ran dry */
   delayMs?: number
   underruns?: number
+  /** which backup plays and why, while one does */
+  backup?: string | null
 }

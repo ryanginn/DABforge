@@ -329,7 +329,9 @@ mod tests {
         assert_eq!(g.codec, "FLAC");
         assert_eq!(g.received_frames, 3);
         assert_eq!(g.samples.len(), 3 * 192 * 2);
-        assert_eq!((g.samples[0], g.samples[1]), (0.5, -0.25));
+        // the last frame of the first two (0.5, -0.25), still setting in with the stream
+        let (l, r) = (g.samples[2 * 383], g.samples[2 * 383 + 1]);
+        assert!((l - 0.5 * crate::ease(383.0 / crate::FADE as f32)).abs() < 1e-6 && l == -2.0 * r, "{l} {r}");
         let titles: Vec<&str> = g.titles.iter().map(|t| t.1.as_str()).collect();
         assert_eq!(titles, ["An Artist - A Song", "An Artist - Another"]);
         assert_eq!(g.titles[1].0, 2 * 192 * 2);

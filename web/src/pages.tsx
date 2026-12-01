@@ -227,10 +227,11 @@ export function Sources({ d }: { d: Data }) {
           <div key={s.id} className="card">
             <div className="card-head">
               <span className="card-title">{s.id}</span>
-              <span className={'pill ' + (!s.connected ? 'bad' : s.silentS >= 10 || s.noiseS >= 10 ? 'warn' : 'ok')}>
-                {!s.connected ? 'stream down' : s.noiseS >= 10 ? 'noise' : s.silentS >= 10 ? `silent ${s.silentS} s` : s.codec}
+              <span className={'pill ' + (!s.connected ? 'bad' : s.silentS >= 10 || s.noiseS >= 10 || s.backup ? 'warn' : 'ok')}>
+                {!s.connected ? 'stream down' : s.noiseS >= 10 ? 'noise' : s.silentS >= 10 ? `silent ${s.silentS} s` : s.backup ? 'on backup' : s.codec}
               </span>
             </div>
+            {s.backup && <div className="hint warn-text">{s.backup}</div>}
             <div className="hint mono" style={{ wordBreak: 'break-all' }}>
               {s.error ?? s.url}
             </div>

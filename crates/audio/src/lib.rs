@@ -34,7 +34,22 @@ pub struct Ring {
     pub codec: String,
     pub received_frames: u64,
     pub reconnects: u64,
+    /// which of the inputs plays: 0 the main stream, 1 the first backup, ...
+    pub input: usize,
+    /// why a backup plays, while one does
+    pub backup_why: Option<String>,
+    /// what happened to the inputs since this was last taken (a backup took over, the main stream
+    /// came back), for the event log
+    pub news: Vec<String>,
 }
+
+/// 0 to 1 and back without a corner: the shape of every fade.
+fn ease(t: f32) -> f32 {
+    0.5 - 0.5 * (std::f32::consts::PI * t.clamp(0.0, 1.0)).cos()
+}
+
+/// Frames a fade at a seam of the sound takes (another stream, a jump, a gap): 10 ms.
+const FADE: usize = RATE as usize / 100;
 
 impl Ring {
     fn push(&mut self, s: &[f32], max: usize) {
@@ -43,6 +58,15 @@ impl Ring {
         if over > 0 {
             self.samples.drain(..over);
             self.head += over as u64;
+        }
+    }
+
+    /// The last frames in the ring fade out: what comes after them is another sound.
+    fn fade_out_tail(&mut self) {
+        let n = (2 * FADE).min(self.samples.len()) & !1;
+        let start = self.samples.len() - n;
+        for i in 0..n {
+            self.samples[start + i] *= ease(1.0 - (i / 2 + 1) as f32 / (n / 2) as f32);
         }
     }
 
@@ -106,18 +130,83 @@ impl<R: Read> Read for IcyReader<R> {
     }
 }
 
-/// Decoded audio on its way into the ring: made stereo, brought to 48 kHz.
+/// Level (dBFS) under which a second of a stream counts as silence.
+const SILENT_DB: f64 = -50.0;
+
+/// Seconds of one connection's audio as they came in.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) struct Levels {
+    /// seconds of audio so far
+    pub(crate) seconds: u32,
+    /// silent seconds in a row up to now
+    pub(crate) silent_s: u32,
+    /// seconds with sound
+    pub(crate) loud_s: u32,
+}
+
+/// Why a connection gave way while its stream still ran.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Why {
+    /// silent too long: the next input takes over
+    Silent,
+    /// a backup plays and the main stream has sound again
+    MainBack,
+    /// a probe of the main stream heard enough
+    Heard,
+}
+
+/// One connection of an input: when it gives way.
+pub(crate) struct Conn<'a> {
+    /// set: the reading stops at the next piece of audio
+    leave: AtomicBool,
+    stop: &'a AtomicBool,
+    /// after every second of audio: why to give way now, if so
+    judge: Box<dyn Fn(Levels) -> Option<Why> + 'a>,
+    why: Mutex<Option<Why>>,
+    levels: Mutex<Levels>,
+}
+
+impl<'a> Conn<'a> {
+    fn new(stop: &'a AtomicBool, judge: impl Fn(Levels) -> Option<Why> + 'a) -> Self {
+        Self { leave: AtomicBool::new(false), stop, judge: Box::new(judge), why: Mutex::new(None), levels: Mutex::default() }
+    }
+
+    fn second(&self, l: Levels) {
+        *self.levels.lock() = l;
+        let mut why = self.why.lock();
+        if why.is_none() {
+            *why = (self.judge)(l);
+            if why.is_some() {
+                self.leave.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// Decoded audio on its way into the ring: made stereo, brought to 48 kHz, measured second by
+/// second. The first frames of a stream fade in, and what the ring holds of the stream before
+/// fades out: two streams never meet in a step, which is heard as a click.
 pub(crate) struct Sink<'a> {
     ring: &'a SharedRing,
     max_samples: usize,
     resampler: Option<(u32, Resampler)>,
     stereo: Vec<f32>,
     out48: Vec<f32>,
+    /// frames of this stream faded in so far
+    faded: usize,
+    conn: Option<&'a Conn<'a>>,
+    /// the second being measured: energy, frames
+    acc: (f64, usize),
+    levels: Levels,
 }
 
 impl<'a> Sink<'a> {
     pub(crate) fn new(ring: &'a SharedRing, max_samples: usize) -> Self {
-        Self { ring, max_samples, resampler: None, stereo: Vec::new(), out48: Vec::new() }
+        Self { ring, max_samples, resampler: None, stereo: Vec::new(), out48: Vec::new(), faded: 0, conn: None, acc: (0.0, 0), levels: Levels::default() }
+    }
+
+    fn watched(ring: &'a SharedRing, max_samples: usize, conn: &'a Conn<'a>) -> Self {
+        Self { conn: Some(conn), ..Self::new(ring, max_samples) }
     }
 
     /// One decoded frame: interleaved samples of `channels` channels at `rate`.
@@ -125,33 +214,73 @@ impl<'a> Sink<'a> {
         if pcm.is_empty() || rate == 0 || channels == 0 {
             return;
         }
-        let pcm: &[f32] = if channels == 2 {
-            pcm
-        } else {
+        if channels != 2 {
             self.stereo.clear();
             if channels == 1 {
                 self.stereo.extend(pcm.iter().flat_map(|&s| [s, s]));
             } else {
                 self.stereo.extend(pcm.chunks_exact(channels).flat_map(|f| [f[0], f[1]]));
             }
-            &self.stereo
-        };
+        }
+        let pcm: &[f32] = if channels == 2 { pcm } else { &self.stereo };
+        let mut out = std::mem::take(&mut self.out48);
+        out.clear();
         if rate == RATE {
+            out.extend_from_slice(pcm);
+        } else {
+            if self.resampler.as_ref().is_none_or(|(r, _)| *r != rate) {
+                self.resampler = Some((rate, Resampler::new(rate, RATE)));
+            }
+            if let Some((_, r)) = self.resampler.as_mut() {
+                r.process(pcm, &mut out);
+            }
+        }
+        self.measure(&out);
+        let first = self.faded == 0 && !out.is_empty();
+        for f in out.chunks_exact_mut(2).take(FADE.saturating_sub(self.faded)) {
+            let w = ease(self.faded as f32 / FADE as f32);
+            f[0] *= w;
+            f[1] *= w;
+            self.faded += 1;
+        }
+        {
             let mut g = self.ring.lock();
+            if first {
+                g.fade_out_tail();
+            }
             g.received_frames += 1;
-            g.push(pcm, self.max_samples);
-            return;
+            g.push(&out, self.max_samples);
         }
-        if self.resampler.as_ref().is_none_or(|(r, _)| *r != rate) {
-            self.resampler = Some((rate, Resampler::new(rate, RATE)));
+        self.out48 = out;
+        if let Some(c) = self.conn {
+            if c.stop.load(Ordering::Relaxed) {
+                c.leave.store(true, Ordering::Relaxed);
+            }
         }
-        self.out48.clear();
-        if let Some((_, r)) = self.resampler.as_mut() {
-            r.process(pcm, &mut self.out48);
+    }
+
+    /// Level and silence of every whole second of the stream as it comes in.
+    fn measure(&mut self, out: &[f32]) {
+        for f in out.chunks_exact(2) {
+            self.acc.0 += f64::from(f[0] * f[0] + f[1] * f[1]) / 2.0;
+            self.acc.1 += 1;
+            if self.acc.1 < RATE as usize {
+                continue;
+            }
+            let db = 10.0 * (self.acc.0 / f64::from(RATE)).max(1e-18).log10();
+            self.acc = (0.0, 0);
+            let l = &mut self.levels;
+            l.seconds += 1;
+            if db < SILENT_DB {
+                l.silent_s += 1;
+            } else {
+                l.silent_s = 0;
+                l.loud_s += 1;
+            }
+            if let Some(c) = self.conn {
+                c.second(self.levels);
+            }
         }
-        let mut g = self.ring.lock();
-        g.received_frames += 1;
-        g.push(&self.out48, self.max_samples);
     }
 
     pub(crate) fn title(&self, t: String) {
@@ -339,8 +468,9 @@ fn with_environment(address: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// Reads `url` into `ring` until the stream ends, an error happens or `stop`.
-fn read_stream(url: &str, ring: &SharedRing, stop: &AtomicBool, max_samples: usize) -> Result<(), String> {
+/// Reads `url` into `ring` until the stream ends, an error happens or the connection gives way.
+fn read_stream(url: &str, ring: &SharedRing, conn: &Conn, max_samples: usize) -> Result<(), String> {
+    let stop = &conn.leave;
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(10)).build();
     let address = with_environment(url)?;
     // an error names the address as the config has it, not what the environment put into it
@@ -360,7 +490,7 @@ fn read_stream(url: &str, ring: &SharedRing, stop: &AtomicBool, max_samples: usi
     let mut head = [0u8; 4];
     reader.read_exact(&mut head).map_err(|_| "stream ended".to_string())?;
     let reader = std::io::Cursor::new(head).chain(reader);
-    let mut sink = Sink::new(ring, max_samples);
+    let mut sink = Sink::watched(ring, max_samples, conn);
     match &head {
         b"OggS" => ogg::read(reader, &mut sink, stop),
         b"fLaC" => {
@@ -380,37 +510,166 @@ fn read_stream(url: &str, ring: &SharedRing, stop: &AtomicBool, max_samples: usi
     }
 }
 
-/// Keeps the stream connected; the next URL of `urls` after a failure, back to the first one when it
-/// works again (checked every minute).
+/// Seconds the stream in use may be silent before the next input (a backup) takes over.
+pub const SWITCH_AFTER_SILENT_S: u32 = 20;
+/// While a backup plays, the main stream is listened to for so many seconds of its audio; it
+/// takes over again when all of them but one have sound.
+const PROBE_S: u32 = 5;
+
+/// How quickly the inputs change: these times, shorter in the tests.
+#[derive(Clone, Copy)]
+struct Timing {
+    /// silent seconds of the stream in use before the next one takes over
+    silent_s: u32,
+    /// how often the main stream is listened to while a backup plays
+    probe_every: Duration,
+    /// the pause once every input has failed in a row
+    pause: Duration,
+}
+
+const TIMING: Timing = Timing { silent_s: SWITCH_AFTER_SILENT_S, probe_every: Duration::from_secs(60), pause: Duration::from_secs(3) };
+
+/// Sleeps `d`, or less when `stop` is set meanwhile; false then.
+fn sleep_unless(stop: &AtomicBool, d: Duration) -> bool {
+    let until = Instant::now() + d;
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        let now = Instant::now();
+        if now >= until {
+            return true;
+        }
+        std::thread::sleep((until - now).min(Duration::from_millis(200)));
+    }
+}
+
+/// An address as it may be shown: without the login in it.
+fn shown(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return url.to_string() };
+    let host = &rest[..rest.find('/').unwrap_or(rest.len())];
+    match host.rfind('@') {
+        Some(at) => format!("{scheme}://***{}", &rest[at..]),
+        None => url.to_string(),
+    }
+}
+
+/// The input `i` in words.
+fn name_of(i: usize) -> String {
+    if i == 0 {
+        "the main stream".into()
+    } else {
+        format!("backup {i}")
+    }
+}
+
+/// Keeps the stream connected. The next input of `urls` takes over when the one in use fails or
+/// stays silent SWITCH_AFTER_SILENT_S seconds (the last one stays, silent or not). While a backup
+/// plays, the main stream is listened to every minute and takes over again once it has sound.
 pub fn spawn_input(urls: Vec<String>, ring: SharedRing, stop: Arc<AtomicBool>, max_ms: u64) -> std::io::Result<()> {
+    spawn_timed(urls, ring, stop, max_ms, TIMING)
+}
+
+fn spawn_timed(urls: Vec<String>, ring: SharedRing, stop: Arc<AtomicBool>, max_ms: u64, t: Timing) -> std::io::Result<()> {
     let max_samples = (max_ms * 2 * RATE as u64 / 1000) as usize;
+    let main_back = Arc::new(AtomicBool::new(false));
+    if urls.len() > 1 {
+        let (main, ring, stop, back) = (urls[0].clone(), ring.clone(), stop.clone(), main_back.clone());
+        std::thread::Builder::new().name("audio-probe".into()).spawn(move || probe_main(&main, &ring, &stop, &back, t.probe_every))?;
+    }
     std::thread::Builder::new().name("audio-in".into()).spawn(move || {
         let mut idx = 0usize;
+        // inputs that failed one after the other: when all have, a pause before the next round
+        let mut failed = 0usize;
         while !stop.load(Ordering::Relaxed) && !urls.is_empty() {
-            let url = &urls[idx % urls.len()];
-            let started = Instant::now();
-            let r = read_stream(url, &ring, &stop, max_samples);
-            {
-                let mut g = ring.lock();
-                g.connected = false;
-                g.reconnects += 1;
-                g.error = r.err();
-            }
-            // a stream that ran for a while gets another chance; else the next one
-            if started.elapsed() < Duration::from_secs(30) {
-                idx += 1;
-            } else {
-                idx = 0;
-            }
-            for _ in 0..3 {
-                if stop.load(Ordering::Relaxed) {
-                    return;
+            let at = idx;
+            let last = at + 1 == urls.len();
+            main_back.store(false, Ordering::Relaxed);
+            ring.lock().input = at;
+            let back = &main_back;
+            let conn = Conn::new(&stop, move |l| {
+                if !last && l.silent_s >= t.silent_s {
+                    Some(Why::Silent)
+                } else if at > 0 && back.load(Ordering::Relaxed) {
+                    Some(Why::MainBack)
+                } else {
+                    None
                 }
-                std::thread::sleep(Duration::from_secs(1));
+            });
+            let started = Instant::now();
+            let r = read_stream(&urls[at], &ring, &conn, max_samples);
+            let why = *conn.why.lock();
+            let mut g = ring.lock();
+            g.connected = false;
+            g.reconnects += 1;
+            g.error = None;
+            match why {
+                Some(Why::Silent) => {
+                    idx = at + 1;
+                    failed = 0;
+                    let text = format!("{} silent for {} s", name_of(at), t.silent_s);
+                    g.news.push(format!("{text}, {} takes over ({})", name_of(idx), shown(&urls[idx])));
+                    g.backup_why = Some(text);
+                    continue;
+                }
+                Some(Why::MainBack) => {
+                    idx = 0;
+                    failed = 0;
+                    g.news.push(format!("the main stream has sound again and takes over from {}", name_of(at)));
+                    g.backup_why = None;
+                    continue;
+                }
+                _ => {}
+            }
+            let err = r.err();
+            // a stream that ran for a while gets another chance at once; else the next one
+            if started.elapsed() < Duration::from_secs(30) {
+                idx = (at + 1) % urls.len();
+                failed += 1;
+            } else {
+                failed = 0;
+            }
+            if idx != at && !stop.load(Ordering::Relaxed) {
+                let text = format!("{} failed: {}", name_of(at), err.as_deref().map(shown).unwrap_or_default());
+                if idx > 0 {
+                    g.news.push(format!("{text}, {} takes over ({})", name_of(idx), shown(&urls[idx])));
+                    g.backup_why = Some(text);
+                } else {
+                    g.news.push(format!("{text}, the main stream is tried again"));
+                    g.backup_why = None;
+                }
+            }
+            g.error = err;
+            drop(g);
+            if failed < urls.len() {
+                continue;
+            }
+            failed = 0;
+            if !sleep_unless(&stop, t.pause) {
+                return;
             }
         }
     })?;
     Ok(())
+}
+
+/// While a backup plays: the main stream is listened to every `every`, and `back` is set once it
+/// has sound again.
+fn probe_main(url: &str, ring: &SharedRing, stop: &AtomicBool, back: &AtomicBool, every: Duration) {
+    while sleep_unless(stop, every) {
+        if ring.lock().input > 0 && !back.load(Ordering::Relaxed) && has_sound(url, stop) {
+            back.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Whether `url` gives PROBE_S seconds of audio, all of them but one with sound, the last one too.
+fn has_sound(url: &str, stop: &AtomicBool) -> bool {
+    let ring: SharedRing = Arc::default();
+    let conn = Conn::new(stop, |l| (l.seconds >= PROBE_S).then_some(Why::Heard));
+    let _ = read_stream(url, &ring, &conn, 2 * RATE as usize * (PROBE_S as usize + 1));
+    let l = *conn.levels.lock();
+    l.seconds >= PROBE_S && l.loud_s + 1 >= PROBE_S && l.silent_s == 0
 }
 
 /// So far from the delay that is kept the sound jumps there at once (samples of both channels):
@@ -518,6 +777,8 @@ pub struct Playout {
     level: f64,
     stretch: Stretch,
     started: bool,
+    /// frames faded in since the sound set in again
+    faded: usize,
     last_title: Option<String>,
     /// one-second level and silence
     acc: (f64, u64, f32),
@@ -549,6 +810,7 @@ impl Playout {
             level: 0.0,
             stretch: Stretch::new(),
             started: false,
+            faded: FADE,
             last_title: None,
             acc: (0.0, 0, 0.0),
             acc_samples: 0,
@@ -582,18 +844,36 @@ impl Playout {
             self.started = true;
             self.level = have as f64;
             self.stretch = Stretch::new();
+            self.faded = 0;
         }
         if have < n {
-            // underrun: wait for the delay to fill again
+            // underrun: what is left fades out, then silence until the delay has filled again
             self.started = false;
             self.underruns += 1;
-            return (vec![0; n], None);
+            let left: Vec<f32> = g.samples.drain(..have & !1).collect();
+            g.head += left.len() as u64;
+            let mut out = self.stretch.fit(&left, left.len());
+            let frames = out.len() / 2;
+            for (i, f) in out.chunks_exact_mut(2).enumerate() {
+                let w = ease(((frames - 1 - i) as f32 / FADE as f32).min(1.0));
+                f[0] *= w;
+                f[1] *= w;
+            }
+            out.resize(n, 0.0);
+            return (out.iter().map(|&s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect(), None);
         }
         self.level += (have as f64 - self.level) / 50.0;
         if self.level - target as f64 > JUMP.max(target / 3) as f64 {
             let skip = (((self.level - target as f64) as usize) & !1).min(have - n);
+            // the sound before the jump and the sound after it cross over
+            let before: Vec<f32> = g.samples.iter().take(2 * FADE).copied().collect();
             g.samples.drain(..skip);
             g.head += skip as u64;
+            let m = before.len().min(g.samples.len()) / 2;
+            for i in 0..2 * m {
+                let w = ease((i / 2) as f32 / m as f32);
+                g.samples[i] = before[i] * (1.0 - w) + g.samples[i] * w;
+            }
             self.level -= skip as f64;
             self.skips += 1;
             have -= skip;
@@ -613,7 +893,14 @@ impl Playout {
             }
         }
         drop(g);
-        let out = self.stretch.fit(&chunk, n);
+        let mut out = self.stretch.fit(&chunk, n);
+        // the sound sets in softly after a gap
+        for f in out.chunks_exact_mut(2).take(FADE.saturating_sub(self.faded)) {
+            let w = ease(self.faded as f32 / FADE as f32);
+            f[0] *= w;
+            f[1] *= w;
+            self.faded += 1;
+        }
         // levels
         for (i, &s) in out.iter().enumerate() {
             self.acc.0 += f64::from(s * s);
@@ -716,8 +1003,8 @@ mod tests {
         }
         let (a, t) = p.take(4800);
         assert_eq!(a.len(), 9600);
-        // behind the few frames in which the sound sets in
-        assert!(a[100..4000].iter().all(|&s| (16382..=16384).contains(&s)), "{:?}", &a[100..110]);
+        // behind the frames in which the sound sets in
+        assert!(a[2 * FADE..4000].iter().all(|&s| (16382..=16384).contains(&s)), "{:?}", &a[100..110]);
         assert_eq!(t.as_deref(), Some("Artist - Song"));
     }
 
@@ -769,5 +1056,194 @@ mod tests {
                 assert!(step <= steepest.min(1.0), "{hz} Hz, {more}: a step of {step}");
             }
         }
+    }
+
+    /// The largest step from one sample of a channel to the next.
+    fn steepest(s: &[f32]) -> f32 {
+        s.windows(3).map(|w| (w[2] - w[0]).abs()).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn two_streams_meet_without_a_step() {
+        let ring: SharedRing = Arc::default();
+        Sink::new(&ring, 1 << 22).push(&vec![0.5; 2 * 4800], RATE, 2);
+        // the next connection, another sound: the first fades out, the second in
+        Sink::new(&ring, 1 << 22).push(&vec![-0.5; 2 * 4800], RATE, 2);
+        let all: Vec<f32> = ring.lock().samples.iter().copied().collect();
+        assert_eq!(all.len(), 4 * 4800);
+        assert!(steepest(&all) < 0.01, "a step of {}", steepest(&all));
+        assert_eq!((all[2 * 2400], all[2 * 7200]), (0.5, -0.5), "only the seam is touched");
+    }
+
+    #[test]
+    fn a_jump_to_the_delay_crosses_over() {
+        let ring: SharedRing = Arc::default();
+        let mut p = Playout::new(ring.clone(), 300);
+        {
+            let mut g = ring.lock();
+            g.push(&vec![0.3; 2 * 48_000], 1 << 24);
+            g.push(&vec![-0.3; 2 * 4 * 48_000], 1 << 24);
+        }
+        let mut out = Vec::new();
+        for _ in 0..4 {
+            out.extend(p.take(5760).0.iter().map(|&s| f32::from(s) / 32767.0));
+        }
+        assert_eq!(p.skips, 1);
+        assert!(steepest(&out[2 * FADE..]) < 0.01, "a step of {}", steepest(&out[2 * FADE..]));
+    }
+
+    #[test]
+    fn a_stream_that_runs_dry_fades_out_and_sets_in_again() {
+        let ring: SharedRing = Arc::default();
+        let mut p = Playout::new(ring.clone(), 200);
+        ring.lock().push(&vec![0.4; 2 * 48_000 / 4], 1 << 24);
+        let mut out = Vec::new();
+        for _ in 0..4 {
+            out.extend(p.take(5760).0.iter().map(|&s| f32::from(s) / 32767.0));
+        }
+        assert_eq!(p.underruns, 1);
+        // sound again after the gap
+        ring.lock().push(&vec![0.4; 2 * 48_000 / 2], 1 << 24);
+        for _ in 0..2 {
+            out.extend(p.take(5760).0.iter().map(|&s| f32::from(s) / 32767.0));
+        }
+        assert!(out.contains(&0.0) && out.last().is_some_and(|&s| s > 0.39));
+        assert!(steepest(&out[2 * FADE..]) < 0.01, "a step of {}", steepest(&out[2 * FADE..]));
+    }
+
+    #[test]
+    fn a_connection_gives_way_when_its_judge_says_so() {
+        let ring: SharedRing = Arc::default();
+        let stop = AtomicBool::new(false);
+        let conn = Conn::new(&stop, |l| (l.silent_s >= 3).then_some(Why::Silent));
+        let mut sink = Sink::watched(&ring, 1 << 24, &conn);
+        for _ in 0..2 {
+            sink.push(&vec![0.2; 2 * 48_000], RATE, 2);
+        }
+        sink.push(&vec![0.0; 2 * 48_000], RATE, 2);
+        sink.push(&vec![0.001; 2 * 48_000], RATE, 2);
+        assert!(!conn.leave.load(Ordering::Relaxed));
+        sink.push(&vec![0.0; 2 * 48_000], RATE, 2);
+        assert!(conn.leave.load(Ordering::Relaxed));
+        assert_eq!(*conn.why.lock(), Some(Why::Silent));
+        assert_eq!(*conn.levels.lock(), Levels { seconds: 5, silent_s: 3, loud_s: 2 });
+    }
+
+    /// A FLAC stream of `seconds` of `level` (stereo, 48 kHz, 16 bits) in frames of 0.1 s, as
+    /// plain samples; `from` numbers its first frame.
+    fn flac(level: f32, seconds: usize, from: u32, head: bool) -> Vec<u8> {
+        fn crc8(b: &[u8]) -> u8 {
+            b.iter().fold(0u8, |mut c, &x| {
+                c ^= x;
+                for _ in 0..8 {
+                    c = if c & 0x80 != 0 { (c << 1) ^ 0x07 } else { c << 1 };
+                }
+                c
+            })
+        }
+        fn crc16(b: &[u8]) -> u16 {
+            b.iter().fold(0u16, |mut c, &x| {
+                c ^= u16::from(x) << 8;
+                for _ in 0..8 {
+                    c = if c & 0x8000 != 0 { (c << 1) ^ 0x8005 } else { c << 1 };
+                }
+                c
+            })
+        }
+        const BLOCK: usize = 4800;
+        let mut out = Vec::new();
+        if head {
+            out.extend(b"fLaC");
+            out.extend([0x80, 0, 0, 34]);
+            out.extend((BLOCK as u16).to_be_bytes());
+            out.extend((BLOCK as u16).to_be_bytes());
+            out.extend([0; 6]);
+            out.extend(((48_000u64 << 44) | (1 << 41) | (15 << 36)).to_be_bytes());
+            out.extend([0; 16]);
+        }
+        let v = ((level * 32767.0) as i16).to_be_bytes();
+        for n in 0..seconds as u32 * 10 {
+            // block size in 16 bits at the end, rate of the stream info; 2 channels, 16 bits
+            let mut f = vec![0xFF, 0xF8, 0x70, 0x18];
+            let mut num = [0u8; 4];
+            f.extend(char::from_u32(from + n).unwrap().encode_utf8(&mut num).as_bytes());
+            f.extend(((BLOCK - 1) as u16).to_be_bytes());
+            f.push(crc8(&f));
+            // each channel a subframe of plain samples
+            let sub: Vec<u8> = std::iter::once(0x02).chain(std::iter::repeat_n(v, BLOCK).flatten()).collect();
+            f.extend(&sub);
+            f.extend(&sub);
+            f.extend(crc16(&f).to_be_bytes());
+            out.extend(f);
+        }
+        out
+    }
+
+    /// A stream server on this machine: every connection gets what `play` makes of its number,
+    /// a piece every `every`, and is held open after the last one.
+    fn server(play: impl Fn(usize) -> Vec<Vec<u8>> + Send + Sync + 'static, every: Duration, stop: Arc<AtomicBool>) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/stream", l.local_addr().unwrap());
+        let play = Arc::new(play);
+        std::thread::spawn(move || {
+            for (n, c) in l.incoming().enumerate() {
+                let Ok(mut c) = c else { continue };
+                let (play, stop) = (play.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    use std::io::Write;
+                    let mut req = [0u8; 1024];
+                    let _ = c.read(&mut req);
+                    let _ = c.write_all(b"HTTP/1.0 200 OK\r\nContent-Type: audio/flac\r\n\r\n");
+                    for piece in play(n) {
+                        if stop.load(Ordering::Relaxed) || c.write_all(&piece).is_err() {
+                            return;
+                        }
+                        std::thread::sleep(every);
+                    }
+                    while !stop.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                });
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_silent_main_stream_gives_way_to_the_backup_and_takes_over_again_with_sound() {
+        let stop = Arc::new(AtomicBool::new(false));
+        // the main stream: silent at the first connection, with sound from the next one on
+        let main = server(|n| (0..200u32).map(|s| flac(if n == 0 { 0.0 } else { 0.25 }, 1, s * 10, s == 0)).collect(), Duration::from_millis(20), stop.clone());
+        let backup = server(|_| (0..2000u32).map(|s| flac(0.5, 1, s * 10, s == 0)).collect(), Duration::from_millis(20), stop.clone());
+        let ring: SharedRing = Arc::default();
+        let t = Timing { silent_s: 3, probe_every: Duration::from_millis(500), pause: Duration::from_millis(100) };
+        spawn_timed(vec![main, backup], ring.clone(), stop.clone(), 60_000, t).unwrap();
+        let mut seen = Vec::new();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(20) {
+            let g = ring.lock();
+            if seen.last() != Some(&g.input) {
+                seen.push(g.input);
+            }
+            if seen == [0, 1, 0] && g.connected {
+                break;
+            }
+            drop(g);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop.store(true, Ordering::Relaxed);
+        let g = ring.lock();
+        assert_eq!(seen, [0, 1, 0], "{:?}", g.news);
+        assert_eq!(g.news.len(), 2, "{:?}", g.news);
+        assert!(g.news[0].starts_with("the main stream silent for 3 s, backup 1 takes over (http://127.0.0.1:"), "{}", g.news[0]);
+        assert_eq!(g.news[1], "the main stream has sound again and takes over from backup 1");
+        assert_eq!(g.backup_why, None);
+    }
+
+    #[test]
+    fn logins_are_left_out_of_what_is_shown() {
+        assert_eq!(shown("http://user:secret@stream.example:8000/one"), "http://***@stream.example:8000/one");
+        assert_eq!(shown("http://stream.example/one?mail=a@b.example"), "http://stream.example/one?mail=a@b.example");
+        assert_eq!(shown("${BASE}/one"), "${BASE}/one");
     }
 }
