@@ -77,9 +77,18 @@ fn opaque(png: &[u8], background: [u8; 3]) -> Vec<u8> {
 }
 
 /// The logos that go on air: without transparency, on the station's logo background or black.
+/// Each is named after the station, its width and a short sum of the picture ("30e2_32_a1b2.png"):
+/// radios keep a logo by its name and do not take it again under the same one, so another
+/// picture gets another name. Short, as some radios ignore longer names.
 fn air_logos(doc: &SpiDoc, found: &Found) -> Vec<Logo> {
     let background = |sid: u32| doc.services.iter().find(|s| s.sid == sid).and_then(|s| s.logo_background.as_deref()).and_then(colour).unwrap_or([0, 0, 0]);
-    logos(doc, found, false).into_iter().map(|l| Logo { png: opaque(&l.png, background(l.sid)), ..l }).collect()
+    logos(doc, found, false)
+        .into_iter()
+        .map(|l| {
+            let png = opaque(&l.png, background(l.sid));
+            Logo { name: format!("{}_{}_{:04x}.png", sid_text(l.sid), l.width, hash(&[&png]) & 0xFFFF), png, ..l }
+        })
+        .collect()
 }
 
 /// The carousel is made anew every so many seconds: other transport ids, another version and the
@@ -629,6 +638,8 @@ mod tests {
         let built = Carousel::new(1, 96).build(&d, 1_796_000_000);
         let _ = std::fs::remove_file(&path);
         for l in &built.logos {
+            // short, with the station, the width and a sum of the picture
+            assert!(l.name.starts_with(&format!("4001_{}_", l.width)) && l.name.len() <= 17, "{}", l.name);
             let img = image::load_from_memory(&l.png).unwrap();
             assert_eq!(img.color(), image::ColorType::Rgb8, "{} without transparency", l.name);
             // the transparent half on black, the station having no logo background
