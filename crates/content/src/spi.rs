@@ -58,6 +58,39 @@ fn sizes(doc: &SpiDoc, web: bool) -> Vec<(u32, u32)> {
     v
 }
 
+/// A logo without its transparency, on `background`: a PNG of plain RGB. On air, for radios
+/// that do not draw the alpha channel of a PNG (some show no logo at all then).
+fn opaque(png: &[u8], background: [u8; 3]) -> Vec<u8> {
+    let Ok(img) = image::load_from_memory(png) else { return png.to_vec() };
+    let rgba = img.to_rgba8();
+    let rgb = image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let p = rgba.get_pixel(x, y).0;
+        let a = u16::from(p[3]);
+        image::Rgb(std::array::from_fn(|i| ((u16::from(p[i]) * a + u16::from(background[i]) * (255 - a) + 127) / 255) as u8))
+    });
+    let mut out = Vec::new();
+    let enc = image::codecs::png::PngEncoder::new_with_quality(&mut out, image::codecs::png::CompressionType::Best, image::codecs::png::FilterType::Adaptive);
+    match image::ImageEncoder::write_image(enc, rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8) {
+        Ok(()) => out,
+        Err(_) => png.to_vec(),
+    }
+}
+
+/// The logos that go on air: without transparency, on the station's logo background or black.
+fn air_logos(doc: &SpiDoc, found: &Found) -> Vec<Logo> {
+    let background = |sid: u32| doc.services.iter().find(|s| s.sid == sid).and_then(|s| s.logo_background.as_deref()).and_then(colour).unwrap_or([0, 0, 0]);
+    logos(doc, found, false).into_iter().map(|l| Logo { png: opaque(&l.png, background(l.sid)), ..l }).collect()
+}
+
+/// The carousel is made anew every so many seconds: other transport ids, another version and the
+/// time of now. Some radios take a logo only from an object they have not seen before.
+const RENEW_S: u64 = 3600;
+
+/// What the content of a carousel is in the hour `now_unix` falls in.
+fn renewed(content: u64, now_unix: u64) -> u64 {
+    content ^ (now_unix / RENEW_S).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
 fn colour(s: &str) -> Option<[u8; 3]> {
     let v = s.trim().trim_start_matches('#');
     let n = u32::from_str_radix(v, 16).ok().filter(|_| v.len() == 6)?;
@@ -380,7 +413,7 @@ impl Carousel {
         }
     }
 
-    /// The carousel for the document now. The version changes with the content, not with the hour.
+    /// The carousel for the document now. The version changes with the content, and every hour.
     pub fn build(&mut self, doc: &SpiDoc, now_unix: u64) -> Built {
         self.build_with(doc, &Found::default(), now_unix)
     }
@@ -388,8 +421,8 @@ impl Carousel {
     /// The same, with what the stations publish themselves (names, descriptions, logos) put in.
     pub fn build_with(&mut self, doc: &SpiDoc, found: &Found, now_unix: u64) -> Built {
         let doc = &with_found(doc, found);
-        let logos = logos(doc, found, false);
-        let content = content_hash(doc, &logos);
+        let logos = air_logos(doc, found);
+        let content = renewed(content_hash(doc, &logos), now_unix);
         let (version, created) = match self.last {
             Some((h, v, t)) if h == content => (v, t),
             _ => (version_of(content), now_unix),
@@ -399,8 +432,9 @@ impl Carousel {
         // the objects with their headers: the document first, the logos small to large
         let mut objects: Vec<(u16, Vec<u8>, &[u8])> = Vec::new();
         let mut taken = std::collections::HashSet::new();
+        let period = (now_unix / RENEW_S).to_be_bytes();
         let mut tid_of = |name: &str, body: &[u8]| {
-            let mut t = (hash(&[name.as_bytes(), body]) & 0xFFFF) as u16;
+            let mut t = (hash(&[name.as_bytes(), body, &period]) & 0xFFFF) as u16;
             while t == 0 || !taken.insert(t) {
                 t = t.wrapping_add(1);
             }
@@ -437,20 +471,12 @@ impl Carousel {
             }
             t
         };
-        // on air: the directory and the document often, so a radio that tunes in has them soon
+        // on air: the directory once a round, then the document and the logos. A directory sent
+        // more often made a radio draw its logo anew at each one, from one size to another.
         let mut packets = Vec::new();
-        let mut since_dir = usize::MAX;
-        for (i, (tid, _, body)) in objects.iter().enumerate() {
-            if since_dir > 24_000 {
-                self.entity(6, dir_tid, &dir, &mut packets);
-                if i > 0 {
-                    let (si_tid, _, si_body) = &objects[0];
-                    self.entity(4, *si_tid, si_body, &mut packets);
-                }
-                since_dir = 0;
-            }
+        self.entity(6, dir_tid, &dir, &mut packets);
+        for (tid, _, body) in &objects {
             self.entity(4, *tid, body, &mut packets);
-            since_dir = since_dir.saturating_add(body.len());
         }
         // the document for the web names the large logo too
         let mut for_web = logos.clone();
@@ -479,9 +505,8 @@ fn version_of(content: u64) -> u16 {
 pub fn web(doc: &SpiDoc, found: &Found, now_unix: u64) -> (String, Vec<Logo>) {
     let doc = &with_found(doc, found);
     let all = logos(doc, found, true);
-    // the version of what is on air: the large logo is not part of it
-    let on_air: Vec<Logo> = all.iter().filter(|l| l.width != 600).cloned().collect();
-    let version = version_of(content_hash(doc, &on_air));
+    // the version of what is on air (the large logo is not part of it)
+    let version = version_of(renewed(content_hash(doc, &air_logos(doc, found)), now_unix));
     (si_xml(doc, &all, version, now_unix), all)
 }
 
@@ -585,8 +610,38 @@ mod tests {
         assert_eq!(si.content_name, "SI.xml");
         let root = magicdab_dab::spi::decode(&si.body, 0xE1_4ABC).expect("a document");
         assert_eq!(root.attr("version").map(str::to_string), Some(built.version.to_string()));
-        // the same content again keeps its version
-        assert_eq!(c.build(&d, 1_796_000_900).version, built.version);
+        // the same content again keeps its version within the hour
+        assert_eq!(c.build(&d, 1_796_000_300).version, built.version);
+        // the next hour the carousel is made anew: another version, other transport ids
+        let next = c.build(&d, 1_796_000_000 + RENEW_S);
+        assert_ne!(next.version, built.version);
+        assert_ne!(next.packets, built.packets);
+        // and the web names the version on air
+        assert!(web(&d, &Found::default(), 1_796_000_000).0.contains(&format!("version=\"{}\"", built.version)));
+    }
+
+    #[test]
+    fn the_directory_goes_once_a_round_and_the_logos_are_opaque() {
+        let mut d = doc();
+        let path = std::env::temp_dir().join(format!("dabforge-spi-alpha-{}.png", std::process::id()));
+        image::RgbaImage::from_fn(64, 64, |x, _| image::Rgba([250, 20, 20, if x < 32 { 0 } else { 255 }])).save(&path).unwrap();
+        d.services[0].logo = Some(path.to_string_lossy().into_owned());
+        let built = Carousel::new(1, 96).build(&d, 1_796_000_000);
+        let _ = std::fs::remove_file(&path);
+        for l in &built.logos {
+            let img = image::load_from_memory(&l.png).unwrap();
+            assert_eq!(img.color(), image::ColorType::Rgb8, "{} without transparency", l.name);
+            // the transparent half on black, the station having no logo background
+            assert_eq!(img.to_rgb8().get_pixel(0, img.height() / 2).0, [0, 0, 0], "{}", l.name);
+        }
+        // the data groups of one round: the directory (type 6) only at the start
+        let mut packets = magicdab_dab::packet::PacketDecoder::new();
+        let mut kinds = Vec::new();
+        for frame in built.packets.chunks(96) {
+            packets.push(frame, |_, dg| kinds.push(dg[0] & 0x0F));
+        }
+        let first_other = kinds.iter().position(|&k| k != 6).unwrap();
+        assert!(first_other > 0 && kinds[first_other..].iter().all(|&k| k != 6), "{kinds:?}");
     }
 
     #[test]
