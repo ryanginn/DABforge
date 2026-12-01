@@ -1,7 +1,7 @@
 // The parts of a station's page that have their own shape: where the song titles come from, the
 // radio text (its source first, then only what that source uses), and the frequencies: the muxes
 // of this DABforge by a tick, muxes of other operators, FM and streams.
-import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CUS } from '../CuMap'
 import { getAt, slug, useEd, type J, type Path } from '../cfgkit'
@@ -772,18 +772,22 @@ export function LogoRows({ i, st }: { i: number; st: J }) {
             <div className="logo-sizes" key={round}>
               {LOGO_SIZES.map(([w, h, where]) => {
                 const k = `${w}x${h}`
+                // a wide size without a picture of its own is made from the wide logo of the slides
+                const fromWide = !own[k] && w > h * 2 && !!st.sls?.logo_wide
                 return (
                   <div key={k} className="logo-size">
                     <LogoImg station={station} w={w} h={h} show={160} />
                     <div className="logo-size-name">
                       <b>{k}</b>
                       <span className="hint">{where}</span>
+                      {fromWide && <span className="hint">made from the wide logo of the slides</span>}
                     </div>
                     <div className="set-inline start">
                       {own[k] ? (
                         <button
                           type="button"
-                          className="btn quiet"
+                          className="icon bad"
+                          title="Remove this picture: the size is made from the logo again"
                           onClick={() =>
                             apply((c) => {
                               const x = c.station[i]
@@ -792,9 +796,24 @@ export function LogoRows({ i, st }: { i: number; st: J }) {
                             })
                           }
                         >
-                          Use the scaled one
+                          <Trash2 size={15} />
                         </button>
                       ) : null}
+                      {fromWide && (
+                        <button
+                          type="button"
+                          className="icon bad"
+                          title="Remove the wide logo (from the slides too)"
+                          onClick={() => {
+                            if (!confirm('This is the wide logo of the slides: removed, it is gone from the slides too. Remove it?')) return
+                            logoCache.clear()
+                            apply((c) => void delete c.station[i].sls.logo_wide)
+                            setRound(round + 1)
+                          }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
                       <Upload
                         station={st.id}
                         slot={k}
