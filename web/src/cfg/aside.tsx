@@ -6,7 +6,7 @@ import { tuneListen, useListen } from '../listen'
 import { Thumb } from '../Lightbox'
 import type { Data } from '../pages'
 import type { LiveService, MuxView } from '../types'
-import { ago, hex, Meter } from '../ui'
+import { ago, hex, InputRows, Meter } from '../ui'
 import { useEd, type J } from '../cfgkit'
 import { liveOf } from './live'
 import { Seg } from './ui'
@@ -133,6 +133,7 @@ export function StationAside({ st, d }: { st: J; d: Data }) {
           {src.backup && <div className="warn-text">{src.backup[0].toUpperCase() + src.backup.slice(1)}</div>}
           <div className="hint">{src.error ?? `${src.codec}, ${(src.fillMs / 1000).toFixed(1)} s buffered${src.delayMs ? ` (kept at ${(src.delayMs / 1000).toFixed(1)} s)` : ''}${src.underruns ? `, ran dry ${src.underruns} times` : ''}${src.reconnects ? `, ${src.reconnects} reconnects` : ''}`}</div>
           <div className="aside-rows">
+            <InputRows s={src} />
             <div className="aside-row">
               <span className="k">Sound</span>
               <span className="live-bits">

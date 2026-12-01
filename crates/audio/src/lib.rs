@@ -38,9 +38,37 @@ pub struct Ring {
     pub input: usize,
     /// why a backup plays, while one does
     pub backup_why: Option<String>,
+    /// what is known of each input, the one that plays and the others
+    pub inputs: Vec<InputState>,
     /// what happened to the inputs since this was last taken (a backup took over, the main stream
     /// came back), for the event log
     pub news: Vec<String>,
+    /// when the stream in use set in: its first second brings the burst a server sends to a new
+    /// listener, which the playout then leaves out in one jump
+    since: Option<Instant>,
+}
+
+/// What is known of one input besides the one that plays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct InputState {
+    /// the last thing seen of it ("silent for 20 s", "failed: ...", "has sound"); none while it
+    /// plays, or when it has not been tried yet
+    pub note: Option<String>,
+    /// when that was seen (unix seconds)
+    pub at: u64,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+impl Ring {
+    /// What was seen of the input `i`.
+    fn note(&mut self, i: usize, text: Option<String>) {
+        if let Some(s) = self.inputs.get_mut(i) {
+            *s = InputState { note: text, at: unix_now() };
+        }
+    }
 }
 
 /// 0 to 1 and back without a corner: the shape of every fade.
@@ -247,6 +275,9 @@ impl<'a> Sink<'a> {
             let mut g = self.ring.lock();
             if first {
                 g.fade_out_tail();
+                g.since = Some(Instant::now());
+                let i = g.input;
+                g.note(i, None);
             }
             g.received_frames += 1;
             g.push(&out, self.max_samples);
@@ -577,6 +608,7 @@ fn spawn_timed(urls: Vec<String>, ring: SharedRing, stop: Arc<AtomicBool>, max_m
         let (main, ring, stop, back) = (urls[0].clone(), ring.clone(), stop.clone(), main_back.clone());
         std::thread::Builder::new().name("audio-probe".into()).spawn(move || probe_main(&main, &ring, &stop, &back, t.probe_every))?;
     }
+    ring.lock().inputs = vec![InputState::default(); urls.len()];
     std::thread::Builder::new().name("audio-in".into()).spawn(move || {
         let mut idx = 0usize;
         // inputs that failed one after the other: when all have, a pause before the next round
@@ -608,6 +640,7 @@ fn spawn_timed(urls: Vec<String>, ring: SharedRing, stop: Arc<AtomicBool>, max_m
                     idx = at + 1;
                     failed = 0;
                     let text = format!("{} silent for {} s", name_of(at), t.silent_s);
+                    g.note(at, Some(format!("silent for {} s", t.silent_s)));
                     g.news.push(format!("{text}, {} takes over ({})", name_of(idx), shown(&urls[idx])));
                     g.backup_why = Some(text);
                     continue;
@@ -622,6 +655,9 @@ fn spawn_timed(urls: Vec<String>, ring: SharedRing, stop: Arc<AtomicBool>, max_m
                 _ => {}
             }
             let err = r.err();
+            if !stop.load(Ordering::Relaxed) {
+                g.note(at, Some(format!("failed: {}", err.as_deref().map(shown).unwrap_or_default())));
+            }
             // a stream that ran for a while gets another chance at once; else the next one
             if started.elapsed() < Duration::from_secs(30) {
                 idx = (at + 1) % urls.len();
@@ -657,24 +693,38 @@ fn spawn_timed(urls: Vec<String>, ring: SharedRing, stop: Arc<AtomicBool>, max_m
 /// has sound again.
 fn probe_main(url: &str, ring: &SharedRing, stop: &AtomicBool, back: &AtomicBool, every: Duration) {
     while sleep_unless(stop, every) {
-        if ring.lock().input > 0 && !back.load(Ordering::Relaxed) && has_sound(url, stop) {
+        if ring.lock().input == 0 || back.load(Ordering::Relaxed) {
+            continue;
+        }
+        let heard = hear(url, stop);
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        ring.lock().note(0, Some(heard.clone().unwrap_or_else(|e| format!("failed: {}", shown(&e)))));
+        if heard.as_deref() == Ok("has sound") {
             back.store(true, Ordering::Relaxed);
         }
     }
 }
 
-/// Whether `url` gives PROBE_S seconds of audio, all of them but one with sound, the last one too.
-fn has_sound(url: &str, stop: &AtomicBool) -> bool {
+/// What PROBE_S seconds of `url` sound like: "has sound" when all of them but one have, the last
+/// one too.
+fn hear(url: &str, stop: &AtomicBool) -> Result<String, String> {
     let ring: SharedRing = Arc::default();
     let conn = Conn::new(stop, |l| (l.seconds >= PROBE_S).then_some(Why::Heard));
-    let _ = read_stream(url, &ring, &conn, 2 * RATE as usize * (PROBE_S as usize + 1));
+    let r = read_stream(url, &ring, &conn, 2 * RATE as usize * (PROBE_S as usize + 1));
     let l = *conn.levels.lock();
-    l.seconds >= PROBE_S && l.loud_s + 1 >= PROBE_S && l.silent_s == 0
+    if l.seconds < PROBE_S {
+        return Err(r.err().unwrap_or_else(|| "too little audio".into()));
+    }
+    Ok(if l.loud_s + 1 >= PROBE_S && l.silent_s == 0 { "has sound" } else { "silent" }.into())
 }
 
 /// So far from the delay that is kept the sound jumps there at once (samples of both channels):
 /// 300 ms, or a third of the delay when that is more.
 const JUMP: usize = 2 * RATE as usize * 3 / 10;
+/// How long the burst of a new connection takes to come in.
+const BURST_IN: Duration = Duration::from_secs(1);
 /// Within so much of the delay nothing is corrected: 15 ms.
 const NEAR: f64 = (2 * RATE as usize * 15 / 1000) as f64;
 /// The most frames a superframe is made longer or shorter by while the delay is being corrected:
@@ -863,6 +913,12 @@ impl Playout {
             return (out.iter().map(|&s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect(), None);
         }
         self.level += (have as f64 - self.level) / 50.0;
+        // a second into a new stream its burst is in: the level is what the ring holds, so the
+        // surplus goes in one jump, not in several as the average climbs
+        if g.since.is_some_and(|t| t.elapsed() >= BURST_IN) {
+            g.since = None;
+            self.level = have as f64;
+        }
         if self.level - target as f64 > JUMP.max(target / 3) as f64 {
             let skip = (((self.level - target as f64) as usize) & !1).min(have - n);
             // the sound before the jump and the sound after it cross over
@@ -1093,6 +1149,31 @@ mod tests {
     }
 
     #[test]
+    fn the_burst_of_a_stream_that_takes_over_goes_in_one_jump() {
+        let ring: SharedRing = Arc::default();
+        let mut p = Playout::new(ring.clone(), 2750);
+        Sink::new(&ring, 1 << 24).push(&vec![0.1; 2 * 3 * 48_000], RATE, 2);
+        std::thread::sleep(BURST_IN);
+        for _ in 0..40 {
+            ring.lock().push(&vec![0.1; 2 * 5760], 1 << 24);
+            let _ = p.take(5760);
+        }
+        assert_eq!(p.skips, 0);
+        // another stream takes over, its server sends five seconds at once
+        Sink::new(&ring, 1 << 24).push(&vec![0.2; 2 * 5 * 48_000], RATE, 2);
+        for i in 0..80 {
+            if i == 4 {
+                std::thread::sleep(BURST_IN);
+            }
+            ring.lock().push(&vec![0.2; 2 * 5760], 1 << 24);
+            let _ = p.take(5760);
+        }
+        assert_eq!(p.skips, 1);
+        let kept = ring.lock().samples.len() as f64 / 2.0 / 48.0;
+        assert!((kept - 2750.0).abs() < 150.0, "{kept} ms kept");
+    }
+
+    #[test]
     fn a_stream_that_runs_dry_fades_out_and_sets_in_again() {
         let ring: SharedRing = Arc::default();
         let mut p = Playout::new(ring.clone(), 200);
@@ -1225,7 +1306,7 @@ mod tests {
             if seen.last() != Some(&g.input) {
                 seen.push(g.input);
             }
-            if seen == [0, 1, 0] && g.connected {
+            if seen == [0, 1, 0] && g.connected && g.inputs[0].note.is_none() {
                 break;
             }
             drop(g);
@@ -1238,6 +1319,8 @@ mod tests {
         assert!(g.news[0].starts_with("the main stream silent for 3 s, backup 1 takes over (http://127.0.0.1:"), "{}", g.news[0]);
         assert_eq!(g.news[1], "the main stream has sound again and takes over from backup 1");
         assert_eq!(g.backup_why, None);
+        // the main stream plays, the backup was last heard playing
+        assert_eq!(g.inputs.iter().map(|s| s.note.as_deref()).collect::<Vec<_>>(), [None, None]);
     }
 
     #[test]

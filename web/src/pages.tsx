@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Thumb } from './Lightbox'
 import { CuMap, subchColor } from './CuMap'
 import type { LiveService, MuxStats, MuxView, OutputView, ServiceState, SourceStats } from './types'
-import { ago, clock, Dls, hex, Meter, Switch } from './ui'
+import { ago, clock, Dls, hex, InputRows, Meter, Switch } from './ui'
 
 export interface EventItem {
   at: number
@@ -232,6 +232,11 @@ export function Sources({ d }: { d: Data }) {
               </span>
             </div>
             {s.backup && <div className="hint warn-text">{s.backup}</div>}
+            {(s.inputs?.length ?? 0) > 1 && (
+              <div className="aside-rows" style={{ marginTop: 10 }}>
+                <InputRows s={s} />
+              </div>
+            )}
             <div className="hint mono" style={{ wordBreak: 'break-all' }}>
               {s.error ?? s.url}
             </div>

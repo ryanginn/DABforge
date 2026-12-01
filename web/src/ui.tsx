@@ -1,5 +1,5 @@
 // Small shared pieces of the UI.
-import type { LiveService } from './types'
+import type { LiveService, SourceStats } from './types'
 
 export const hex = (v: number, n: number) => v.toString(16).toUpperCase().padStart(n, '0')
 
@@ -48,4 +48,44 @@ export function Dls({ s }: { s: LiveService }) {
 
 export function Switch({ on, onChange, title }: { on: boolean; onChange: () => void; title?: string }) {
   return <button className={'switch' + (on ? ' on' : '')} onClick={onChange} title={title} aria-pressed={on} />
+}
+
+/** The streams of a source, main first: the one that plays, and the last thing seen of the others. */
+export function InputRows({ s }: { s: SourceStats }) {
+  const inputs = s.inputs ?? []
+  if (inputs.length < 2) return null
+  return (
+    <>
+      {inputs.map((x, i) => {
+        const [cls, word] = x.playing
+          ? s.silentS >= 10
+            ? ['warn', `on air, silent ${s.silentS} s`]
+            : ['ok', 'on air']
+          : x.note?.startsWith('failed')
+            ? ['bad', 'failed']
+            : x.note?.startsWith('silent')
+              ? ['warn', 'silent']
+              : x.note === 'has sound'
+                ? ['ok plain', 'has sound']
+                : ['off', 'standby']
+        return (
+          <div key={i} className={'aside-row input-row' + (x.playing ? ' playing' : '')}>
+            <span className="k">
+              {i === 0 ? 'Main stream' : `Backup stream #${i}`}
+              <span className="hint mono input-url" title={x.url}>
+                {x.url}
+              </span>
+              {!x.playing && x.note && x.note !== 'has sound' && (
+                <span className="hint">
+                  {x.note}, {ago(x.at)}
+                </span>
+              )}
+              {!x.playing && x.note === 'has sound' && <span className="hint">heard {ago(x.at)}</span>}
+            </span>
+            <span className={'pill ' + cls}>{word}</span>
+          </div>
+        )
+      })}
+    </>
+  )
 }

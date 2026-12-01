@@ -2812,3 +2812,15 @@ textarea.toml {
 .top .count[title] {
   cursor: help;
 }
+
+/* the streams of a source: the one on air marked, a long address cut short */
+.input-row .input-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 230px;
+}
+
+.input-row.playing > .k {
+  font-weight: 650;
+}

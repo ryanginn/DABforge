@@ -43,6 +43,19 @@ pub struct SourceStats {
     pub skips: u64,
     /// which backup plays and why, while one does ("backup 1: the main stream silent for 20 s")
     pub backup: Option<String>,
+    /// the main stream and the backups, in order
+    pub inputs: Vec<InputView>,
+}
+
+/// One input of a source as the panel shows it.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputView {
+    pub url: String,
+    pub playing: bool,
+    /// the last thing seen of it while another one played, and when (unix seconds)
+    pub note: Option<String>,
+    pub at: u64,
 }
 
 #[derive(Clone)]
@@ -227,6 +240,7 @@ pub fn start(
         }
         let stop = Arc::new(AtomicBool::new(false));
         let ring: SharedRing = Arc::default();
+        let urls: Vec<String> = src.inputs.iter().map(|u| dabforge_config::hide_logins(u)).collect();
         if let Err(e) = dabforge_audio::spawn_input(src.inputs.clone(), ring.clone(), stop.clone(), 60_000) {
             w.problem(format!("source {}: {e}", src.id));
             continue;
@@ -304,6 +318,14 @@ pub fn start(
                         crate::events::log("input", format!("{id}: {line}"));
                     }
                     let mut s = st.lock();
+                    s.inputs = urls
+                        .iter()
+                        .enumerate()
+                        .map(|(i, url)| {
+                            let k = r.inputs.get(i).cloned().unwrap_or_default();
+                            InputView { url: url.clone(), playing: i == r.input && r.connected, note: k.note, at: k.at }
+                        })
+                        .collect();
                     s.backup = (r.input > 0).then(|| format!("backup {}{}", r.input, r.backup_why.as_deref().map(|w| format!(": {w}")).unwrap_or_default()));
                     s.connected = r.connected;
                     // what is shown names the address without the login in it

@@ -127,6 +127,14 @@ export interface MuxStats {
   held?: { since: number; sources: string[]; startAfterS: number }
 }
 
+export interface InputView {
+  url: string
+  playing: boolean
+  /** the last thing seen of it while another one played ("silent for 20 s", "failed: …", "has sound") */
+  note: string | null
+  at: number
+}
+
 export interface SourceStats {
   id: string
   connected: boolean
@@ -150,4 +158,6 @@ export interface SourceStats {
   underruns?: number
   /** which backup plays and why, while one does */
   backup?: string | null
+  /** the main stream and the backups, in order */
+  inputs?: InputView[]
 }
