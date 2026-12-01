@@ -722,11 +722,6 @@ export function LogoRows({ i, st }: { i: number; st: J }) {
               {open ? 'Hide sizes' : 'Sizes and fit'}
             </button>
           )}
-          {st.logo && (
-            <button type="button" className="btn quiet" onClick={() => set([...p, 'logo'], undefined)}>
-              Remove
-            </button>
-          )}
           <Upload
             station={st.id}
             slot="logo"
@@ -737,6 +732,11 @@ export function LogoRows({ i, st }: { i: number; st: J }) {
               setRound(round + 1)
             }}
           />
+          {st.logo && (
+            <button type="button" className="icon bad" title="Remove the logo" onClick={() => set([...p, 'logo'], undefined)}>
+              <Trash2 size={15} />
+            </button>
+          )}
         </span>
       </Row>
       {has && open && (
@@ -783,6 +783,16 @@ export function LogoRows({ i, st }: { i: number; st: J }) {
                       {fromWide && <span className="hint">made from the wide logo of the slides</span>}
                     </div>
                     <div className="set-inline start">
+                      <Upload
+                        station={st.id}
+                        slot={k}
+                        label={own[k] ? 'Replace' : `Upload ${k}`}
+                        onDone={(path) => {
+                          logoCache.clear()
+                          apply((c) => void (c.station[i].logo_sizes = { ...(c.station[i].logo_sizes ?? {}), [k]: path }))
+                          setRound(round + 1)
+                        }}
+                      />
                       {own[k] ? (
                         <button
                           type="button"
@@ -814,16 +824,6 @@ export function LogoRows({ i, st }: { i: number; st: J }) {
                           <Trash2 size={15} />
                         </button>
                       )}
-                      <Upload
-                        station={st.id}
-                        slot={k}
-                        label={own[k] ? 'Replace' : `Upload ${k}`}
-                        onDone={(path) => {
-                          logoCache.clear()
-                          apply((c) => void (c.station[i].logo_sizes = { ...(c.station[i].logo_sizes ?? {}), [k]: path }))
-                          setRound(round + 1)
-                        }}
-                      />
                     </div>
                   </div>
                 )
