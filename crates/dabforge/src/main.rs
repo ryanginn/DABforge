@@ -1,6 +1,7 @@
 mod alerts;
 mod auth;
 mod bridge;
+mod editing;
 mod encoders;
 mod events;
 mod exchange;
@@ -185,6 +186,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 auth: Default::default(),
                 config_path: config.clone(),
                 stop: stop.clone(),
+                editing: Default::default(),
             });
             runtime::spawn_housekeeping(app.clone());
             listen::keep_sources(app.clone());

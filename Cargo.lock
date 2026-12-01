@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-audio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "claxon",
  "ebur128",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-bridge"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dabforge-mux",
  "dabforge-pad",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-config"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "toml",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-content"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dabforge-config",
  "dabforge-mux",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-exchange"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dabforge-config",
  "dabforge-pad",
@@ -521,14 +521,14 @@ dependencies = [
 
 [[package]]
 name = "dabforge-fdk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "dabforge-monitor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam-channel",
  "dabforge-config",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-mux"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dabforge-config",
  "dabforge-pad",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-odr"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dabforge-config",
  "serde",
@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-pad"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "magicdab-dab",
  "parking_lot",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-sls"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ab_glyph",
  "dabforge-config",

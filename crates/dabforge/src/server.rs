@@ -10,7 +10,7 @@ use axum::{Extension, Json, Router};
 use dabforge_config::{validate::cu_used, Config};
 use dabforge_monitor::{diff, LiveMux};
 
-use crate::auth::IsAdmin;
+use crate::auth::{IsAdmin, LoginName};
 use crate::runtime::Running;
 use serde::Serialize;
 
@@ -26,6 +26,8 @@ pub struct App {
     pub config_path: std::path::PathBuf,
     /// set when the program ends: every task stops
     pub stop: Arc<std::sync::atomic::AtomicBool>,
+    /// who edits the config now, who saved it last
+    pub editing: crate::editing::Editing,
 }
 
 impl App {
@@ -149,8 +151,38 @@ fn saved_config(app: &App) -> Config {
 }
 
 /// The editor works on stations: a config of the detailed form comes upgraded where it can.
-async fn get_config(State(app): State<Arc<App>>, Extension(IsAdmin(admin)): Extension<IsAdmin>) -> Json<Config> {
-    Json(redacted(&saved_config(&app).upgraded(), admin))
+/// The version of the file comes along (`x-config-rev`): the editor knows when it changes.
+async fn get_config(State(app): State<Arc<App>>, Extension(IsAdmin(admin)): Extension<IsAdmin>) -> Response {
+    let rev = crate::editing::revision(&app.config_path);
+    ([("x-config-rev", rev.to_string())], Json(redacted(&saved_config(&app).upgraded(), admin))).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct EditingReport {
+    /// the page (made up by it when it opens)
+    tab: String,
+    /// its changes not saved yet, in words; none: it has none, or it closes
+    #[serde(default)]
+    changes: Vec<String>,
+}
+
+/// A page that edits the config says what it has changed and not saved, and hears who else is
+/// editing, who saved last and the version of the saved config.
+async fn config_editing(State(app): State<Arc<App>>, login: Option<Extension<LoginName>>, Json(r): Json<EditingReport>) -> Json<serde_json::Value> {
+    let who = login.map(|Extension(LoginName(n))| n).unwrap_or_default();
+    app.editing.report(&r.tab, &who, r.changes);
+    Json(serde_json::json!({
+        "editors": app.editing.others(&r.tab),
+        "saved": app.editing.last_save(),
+        "rev": crate::editing::revision(&app.config_path),
+    }))
+}
+
+#[derive(serde::Deserialize, Default)]
+struct SaveFrom {
+    /// the page the save comes from
+    #[serde(default)]
+    tab: String,
 }
 
 /// Whether the saved config differs from the running one (applying moves to it), and whether a
@@ -293,9 +325,9 @@ async fn get_config_toml(State(app): State<Arc<App>>, Extension(IsAdmin(admin)):
 }
 
 /// Save the config given as TOML text (the text editor).
-async fn put_config_toml(State(app): State<Arc<App>>, body: String) -> (StatusCode, Json<CheckView>) {
+async fn put_config_toml(State(app): State<Arc<App>>, login: Option<Extension<LoginName>>, axum::extract::Query(from): axum::extract::Query<SaveFrom>, body: String) -> (StatusCode, Json<CheckView>) {
     match Config::from_toml(&body) {
-        Ok(c) => put_config(State(app), Json(c)).await,
+        Ok(c) => put_config(State(app), login, axum::extract::Query(from), Json(c)).await,
         Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, Json(toml_error(e))),
     }
 }
@@ -324,8 +356,18 @@ async fn new_token() -> Json<serde_json::Value> {
 
 /// Save a config: refused with errors; the file it replaces goes to <name>.history/ (last 50
 /// kept). What is saved runs once it is applied (`apply`), or at the next start.
-async fn put_config(State(app): State<Arc<App>>, Json(mut c): Json<Config>) -> (StatusCode, Json<CheckView>) {
-    restore_secrets(&mut c, &saved_config(&app));
+async fn put_config(
+    State(app): State<Arc<App>>,
+    login: Option<Extension<LoginName>>,
+    axum::extract::Query(from): axum::extract::Query<SaveFrom>,
+    Json(c): Json<Config>,
+) -> (StatusCode, Json<CheckView>) {
+    let who = login.map(|Extension(LoginName(n))| n).unwrap_or_default();
+    save_config(&app, c, &who, &from.tab).await
+}
+
+async fn save_config(app: &App, mut c: Config, who: &str, tab: &str) -> (StatusCode, Json<CheckView>) {
+    restore_secrets(&mut c, &saved_config(app));
     hash_passwords(&mut c).await;
     // the sub-channel numbers the stations have on air are written down: taking one off later
     // does not move the others
@@ -354,7 +396,8 @@ async fn put_config(State(app): State<Arc<App>>, Json(mut c): Json<Config>) -> (
     })();
     match res {
         Ok(()) => {
-            crate::events::log("config", format!("saved to {}", app.config_path.display()));
+            app.editing.saved(who, tab);
+            crate::events::log("config", format!("saved to {}{}", app.config_path.display(), if who.is_empty() { String::new() } else { format!(" by {who}") }));
             (StatusCode::OK, Json(view))
         }
         Err(e) => {
@@ -1169,6 +1212,7 @@ pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
         .route("/api/config/toml", get(get_config_toml).put(put_config_toml))
         .route("/api/config/toml/check", axum::routing::post(check_config_toml))
         .route("/api/config/status", get(config_status))
+        .route("/api/config/editing", axum::routing::post(config_editing))
         .route("/api/apply", axum::routing::post(apply))
         .route("/api/restart", axum::routing::post(restart))
         .route("/api/config/render", axum::routing::post(render_config))

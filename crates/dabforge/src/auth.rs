@@ -37,6 +37,10 @@ pub struct Who {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IsAdmin(pub bool);
 
+/// The name of the login a request came with (empty when no logins are set up).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LoginName(pub String);
+
 /// A login that was found right: whose it is, and the password hash it was checked against.
 #[derive(Clone)]
 struct Held {
@@ -243,6 +247,7 @@ pub async fn guard(State(app): State<Arc<App>>, mut req: Request<Body>, next: Ne
     let api = path.starts_with("/api/") || path == "/metrics" || path.starts_with("/listen");
     if open || (!ask && (!api || path == "/api/login")) {
         req.extensions_mut().insert(IsAdmin(open));
+        req.extensions_mut().insert(LoginName::default());
         return next.run(req).await;
     }
     let mut who = app.auth.who(&app, &req);
@@ -261,6 +266,7 @@ pub async fn guard(State(app): State<Arc<App>>, mut req: Request<Body>, next: Ne
         return (StatusCode::UNAUTHORIZED, "login needed").into_response();
     };
     req.extensions_mut().insert(IsAdmin(who.role == Role::Admin));
+    req.extensions_mut().insert(LoginName(who.name.clone()));
     if !api {
         // the pages of the web UI: for anyone who is logged in
         return next.run(req).await;

@@ -2,7 +2,7 @@
 // it the list of changes with Undo, Discard and Save. A saved config that does not run yet is
 // applied from here too, while everything runs: what it leaves as it is plays on.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useEditor } from './Config'
+import { OthersEditing, savedText, useEditor } from './Config'
 import type { J } from './cfgkit'
 import { placeRoute } from './cfg/model'
 
@@ -156,7 +156,8 @@ export function Changes({ go }: { go: (p: string) => void }) {
                   </button>
                 </div>
               )}
-              {e.changedElsewhere && <div className="changes-note warn">The saved config changed meanwhile (another browser or the API); saving keeps that and adds these changes.</div>}
+              <OthersEditing compact />
+              {e.changedElsewhere && <div className="changes-note warn">{savedText(e.savedBy)} Saving keeps that and adds these changes.</div>}
               {e.msg && !e.msg.ok && <div className="changes-note bad">{e.msg.text}</div>}
               <div className="changes-foot">
                 <button className="btn" disabled={!e.canUndo} onClick={e.undo}>
