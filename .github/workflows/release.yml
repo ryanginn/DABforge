@@ -52,7 +52,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/src -w /src -e FAAD2_STATIC=1 -e OPUS_STATIC=1 rust:1-slim-bookworm sh -c '
             apt-get update -qq &&
-            apt-get install -y -qq --no-install-recommends pkg-config libfaad-dev libopus-dev git >/dev/null &&
+            apt-get install -y -qq --no-install-recommends g++ pkg-config libfaad-dev libopus-dev git >/dev/null &&
             cargo build --release -p dabforge -p dabforge-bridge &&
             chown -R '"$(id -u):$(id -g)"' target'
           mkdir out

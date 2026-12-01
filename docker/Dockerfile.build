@@ -1,6 +1,7 @@
-# Build and test image for DABforge (CI runs cargo inside it). faad2/opus: the MagicDAB decoder used by the monitor.
+# Build and test image for DABforge (CI runs cargo inside it). faad2/opus: the MagicDAB decoder used by the monitor;
+# g++: the AAC encoder (third_party/fdk-aac-dab) is C++.
 FROM rust:1-slim-trixie
-RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libfaad-dev libopus-dev git \
+RUN apt-get update && apt-get install -y --no-install-recommends g++ pkg-config libfaad-dev libopus-dev git \
     && rm -rf /var/lib/apt/lists/*
 RUN rustup component add clippy rustfmt
 ENV CARGO_BUILD_JOBS=4

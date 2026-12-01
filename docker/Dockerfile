@@ -7,7 +7,7 @@ COPY web/ ./
 RUN npm run build
 
 FROM rust:1-slim-trixie AS build
-RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libfaad-dev libopus-dev git \
+RUN apt-get update && apt-get install -y --no-install-recommends g++ pkg-config libfaad-dev libopus-dev git \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
