@@ -15,7 +15,7 @@ use crossbeam_channel::{RecvTimeoutError, Sender};
 use magicdab_dab::ensemble::{Ensemble, Label};
 use magicdab_dab::eti::StreamParser;
 use magicdab_dab::receiver::{EtiFrame, ReceiverHandle, RxCommand, RxEvent, ServiceKey};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 
 pub use diff::diff;
 pub use live::{LiveMux, LiveService, LiveSubchannel, ServiceState, SlideInfo};
@@ -69,20 +69,30 @@ impl Monitor {
             l.edi = opts.edi.clone();
         }
         let stop = Arc::new(AtomicBool::new(false));
-        let handle = ReceiverHandle::start();
-        handle.set_eti_mode(true);
-        handle.send(RxCommand::BackgroundPad(true));
-        handle.send(RxCommand::DataServices(true));
-        let eti = handle.eti.clone();
+        let handle = receiver();
+        // where the frames go: the receiver of now, another one when it had to start anew
+        let eti = Arc::new(Mutex::new(handle.eti.clone()));
 
-        let (sh, st, edi) = (shared.clone(), stop.clone(), opts.edi.clone());
-        std::thread::Builder::new().name(format!("edi-{}", opts.id)).spawn(move || net_loop(&edi, &eti, &sh, &st))?;
+        let (sh, st, edi, to) = (shared.clone(), stop.clone(), opts.edi.clone(), eti.clone());
+        std::thread::Builder::new().name(format!("edi-{}", opts.id)).spawn(move || net_loop(&edi, &to, &sh, &st))?;
         let (sh, st) = (shared.clone(), stop.clone());
         let (decode_audio, silence_db) = (opts.decode_audio, opts.silence_db);
-        std::thread::Builder::new().name(format!("mon-{}", opts.id)).spawn(move || Events::new(sh, decode_audio, silence_db).run(handle, &st))?;
+        std::thread::Builder::new().name(format!("mon-{}", opts.id)).spawn(move || Events::new(sh, decode_audio, silence_db).run(handle, &eti, &st))?;
         Ok(Monitor { id: opts.id, shared, stop })
     }
 }
+
+/// A receiver core for ETI frames, with the texts and slides of every station and the data services.
+fn receiver() -> ReceiverHandle {
+    let handle = ReceiverHandle::start();
+    handle.set_eti_mode(true);
+    handle.send(RxCommand::BackgroundPad(true));
+    handle.send(RxCommand::DataServices(true));
+    handle
+}
+
+/// Seconds the receiver may leave every frame that comes in untaken before it is started anew.
+const STUCK_S: u32 = 15;
 
 fn connect(addr: &str) -> std::io::Result<TcpStream> {
     let sa = addr.to_socket_addrs()?.next().ok_or_else(|| std::io::Error::new(ErrorKind::NotFound, "address not found"))?;
@@ -99,7 +109,7 @@ fn set_error(shared: &Shared, e: impl ToString) {
 
 /// Reads EDI from the server, hands ETI frames to the receiver; reconnects with a growing pause
 /// (one connection at a time, never a burst).
-fn net_loop(edi: &str, eti: &Sender<EtiFrame>, shared: &Shared, stop: &AtomicBool) {
+fn net_loop(edi: &str, eti: &Mutex<Sender<EtiFrame>>, shared: &Shared, stop: &AtomicBool) {
     let mut pause = 5u64;
     while !stop.load(Ordering::Relaxed) {
         match connect(edi) {
@@ -121,9 +131,10 @@ fn net_loop(edi: &str, eti: &Sender<EtiFrame>, shared: &Shared, stop: &AtomicBoo
                         }
                         Ok(n) => {
                             let (mut frames, mut dropped) = (0u64, 0u64);
+                            let to = eti.lock().clone();
                             parser.push(&buf[..n], |f| {
                                 frames += 1;
-                                if eti.try_send(f).is_err() {
+                                if to.try_send(f).is_err() {
                                     dropped += 1;
                                 }
                             });
@@ -188,8 +199,10 @@ impl Events {
         Self { shared, decode_audio, silence_db, started: HashSet::new(), levels: HashMap::new(), error_history: HashMap::new() }
     }
 
-    fn run(mut self, handle: ReceiverHandle, stop: &AtomicBool) {
+    fn run(mut self, mut handle: ReceiverHandle, eti: &Mutex<Sender<EtiFrame>>, stop: &AtomicBool) {
         let mut tick = Instant::now();
+        // frames that came and frames left untaken at the last second, and for how long every one was
+        let (mut seen, mut stuck_s) = ((0u64, 0u64), 0u32);
         while !stop.load(Ordering::Relaxed) {
             match handle.events.recv_timeout(Duration::from_millis(250)) {
                 Ok(ev) => self.event(ev, &handle),
@@ -199,6 +212,25 @@ impl Events {
             if tick.elapsed() >= Duration::from_secs(1) {
                 tick = Instant::now();
                 self.second();
+                let now = {
+                    let l = self.shared.live.read();
+                    (l.frames, l.dropped_frames)
+                };
+                let came = now.0.saturating_sub(seen.0);
+                stuck_s = if came > 0 && now.1.saturating_sub(seen.1) >= came { stuck_s + 1 } else { 0 };
+                seen = now;
+                if stuck_s >= STUCK_S {
+                    // the receiver takes no frame any more (it hangs): another one in its place. The
+                    // one that hangs cannot be stopped or waited for, it is left as it is
+                    eprintln!("monitor {}: the receiver took no frame for {STUCK_S} s, it starts anew", self.shared.live.read().id);
+                    std::mem::forget(std::mem::replace(&mut handle, receiver()));
+                    *eti.lock() = handle.eti.clone();
+                    self.started.clear();
+                    self.levels.clear();
+                    self.error_history.clear();
+                    self.shared.live.write().receiver_restarts += 1;
+                    stuck_s = 0;
+                }
             }
         }
     }

@@ -82,6 +82,8 @@ pub struct LiveMux {
     pub frames: u64,
     /// frames the decoder could not take in time
     pub dropped_frames: u64,
+    /// times the receiver hung (took no frame) and was started anew
+    pub receiver_restarts: u64,
     pub last_frame: Option<u64>,
     pub synced: bool,
     pub fib_error_rate: f32,
