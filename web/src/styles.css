@@ -733,9 +733,10 @@ a {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
+/* the name gives way first, the meter keeps room for its bar and its number on one line */
 .svc-row {
   display: grid;
-  grid-template-columns: 140px 1fr 52px;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 170px) auto;
   gap: 10px;
   align-items: center;
   padding: 4px 0;
@@ -753,6 +754,14 @@ a {
 
 .svc-row .meter {
   min-width: 0;
+}
+
+.svc-row .meter-bar {
+  min-width: 36px;
+}
+
+.meter-text {
+  white-space: nowrap;
 }
 
 /* config editor */

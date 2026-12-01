@@ -582,20 +582,24 @@ impl Config {
                 }
                 Hex(n)
             });
+            // enhanced packet mode, with its own error correction, in packets of at most 48 bytes:
+            // as broadcasters send the guide whose logos a car radio shows
             m.subchannels.push(Subchannel {
                 id: id.clone(),
                 subch_id,
-                kind: SubchannelKind::Packet,
+                kind: SubchannelKind::EnhancedPacket,
                 bitrate: spi.bitrate,
                 protection: spi.protection.unwrap_or_else(default_protection),
-                input: Input::Spi { address: 1, packet_len: packet_len_for(spi.bitrate), radiodns: spi.source.as_deref() == Some("radiodns"), doc },
+                input: Input::Spi { address: 1, packet_len: packet_len_for(spi.bitrate).min(48), radiodns: spi.source.as_deref() == Some("radiodns"), doc },
             });
             m.services.push(Service {
                 id: id.clone(),
                 sid,
                 label: spi.label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| "Programme Guide".into()),
                 short_label: spi.short_label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| "Guide".into()),
-                components: vec![Component { subchannel: id, user_apps: vec!["spi".into()], data_type: Some(60), packet_address: Some(1), ..Default::default() }],
+                // the guide goes in MSC data groups: FIG 0/3 says so (DG flag 0). A receiver that
+                // believes the flag finds nothing in the packets otherwise, and shows no logo
+                components: vec![Component { subchannel: id, user_apps: vec!["spi".into()], data_type: Some(60), packet_address: Some(1), data_groups: true, ..Default::default() }],
                 ..Default::default()
             });
         }

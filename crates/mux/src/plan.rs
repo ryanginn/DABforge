@@ -243,7 +243,10 @@ pub fn plan_after(m: &Mux, prev: Option<&Plan>) -> Result<(Plan, bool), String> 
                 SubchannelKind::Packet | SubchannelKind::EnhancedPacket => {
                     let scid = next_scid;
                     next_scid += 1;
-                    CompKind::Packet { scid, dscty: c.data_type.unwrap_or(60), address: c.packet_address.unwrap_or(1), data_groups: c.data_groups }
+                    // MOT (DSCTy 60) in packet mode always goes in MSC data groups: FIG 0/3 says so
+                    // whatever the config, as a receiver that believes the flag decodes nothing else
+                    let dscty = c.data_type.unwrap_or(60);
+                    CompKind::Packet { scid, dscty, address: c.packet_address.unwrap_or(1), data_groups: c.data_groups || dscty == 60 }
                 }
             };
             let audio = matches!(kind, CompKind::Audio { .. });

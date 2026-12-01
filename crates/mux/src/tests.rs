@@ -326,6 +326,29 @@ fn count_of(s: &StreamOut) -> u32 {
     u32::from_be_bytes(s.data[..4].try_into().unwrap())
 }
 
+#[test]
+fn mot_in_packets_is_signalled_with_data_groups() {
+    // the packet component of the config (DSCTy 60) says nothing of data groups: FIG 0/3 still
+    // has DG flag 0, as MOT always goes in MSC data groups
+    assert!(CFG.contains("data_groups = true\n"));
+    let cfg = Config::from_toml(&CFG.replace("data_groups = true\n", "")).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    let mut entries = Vec::new();
+    for i in 0..250u64 {
+        let (fic, _) = m.next(1_764_400_000_000 + i * 24);
+        for (ext, _, fig) in figs0(&fic) {
+            if ext == 3 {
+                entries.extend(fig[2..].chunks(5).map(|e| e.to_vec()));
+            }
+        }
+    }
+    assert!(!entries.is_empty(), "FIG 0/3 sent");
+    for e in &entries {
+        assert_eq!(e[2] & 0x3F, 60, "DSCTy MOT");
+        assert_eq!(e[2] & 0x80, 0, "DG flag 0: data groups used ({e:02x?})");
+    }
+}
+
 /// (extension, C/N flag, the FIG) of every type 0 FIG in a FIC.
 fn figs0(fic: &[u8]) -> Vec<(u8, bool, Vec<u8>)> {
     let mut out = Vec::new();

@@ -503,6 +503,7 @@ dependencies = [
  "libc",
  "magicdab-dab",
  "parking_lot",
+ "png",
  "serde_json",
  "ureq",
 ]
