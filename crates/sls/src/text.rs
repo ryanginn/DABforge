@@ -145,15 +145,17 @@ impl Font {
         chars.iter().collect::<String>().trim_end().to_string() + "…"
     }
 
+    /// Greedy: as many pieces on a line as fit (a line breaks at spaces and after a slash).
     pub fn wrap(&self, size: f32, text: &str, max_w: f32) -> Vec<String> {
+        let ps = pieces(text);
         let mut lines = Vec::new();
         let mut cur = String::new();
-        for word in text.split_whitespace() {
-            let cand = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        for p in &ps {
+            let cand = if cur.is_empty() { p.text.clone() } else { format!("{cur}{}{}", if p.space { " " } else { "" }, p.text) };
             if self.width(size, &cand) <= max_w || cur.is_empty() {
                 cur = cand;
             } else {
-                lines.push(std::mem::replace(&mut cur, word.to_string()));
+                lines.push(std::mem::replace(&mut cur, p.text.clone()));
             }
         }
         if !cur.is_empty() {
@@ -162,14 +164,48 @@ impl Font {
         lines
     }
 
-    /// Largest size (from `size` down to `min`) at which the text fits `max_lines` lines of `max_w`;
-    /// at the smallest size the rest is cut with an ellipsis. Returns (lines, size).
+    /// The text on at most `max_lines` lines of `max_w`, as large as it fits (from `size` down to
+    /// `min`). Lines break where the text parts by itself (after a slash or a comma, before "&",
+    /// "feat.", "x", "(" or a dash): "EMPIRE OF THE SUN/" over "THE SHAPESHIFTERS", not "SUN/THE"
+    /// torn apart, even when that takes a few pixels of size; else as evenly as fits. At the
+    /// smallest size what is left over is cut with an ellipsis. Returns (lines, size).
     pub fn fit_lines(&self, text: &str, max_w: f32, size: u32, min: u32, max_lines: usize) -> (Vec<String>, f32) {
-        for s in (min..=size).rev() {
-            let s = s as f32;
-            let lines = self.wrap(s, text, max_w);
-            if lines.len() <= max_lines && lines.iter().all(|l| self.width(s, l) <= max_w) {
+        let ps = pieces(text);
+        if !ps.is_empty() && ps.len() <= MAX_PIECES && max_lines <= MAX_LINES {
+            let parts = ps.iter().skip(1).any(|p| p.parts);
+            let ways = cuts(ps.len(), max_lines.max(1));
+            // (value, lines, widest, the lines, size): the larger value wins, then fewer lines, then the even ones
+            let mut best: Option<(f32, usize, f32, Vec<String>, f32)> = None;
+            for s in (min..=size).rev() {
+                let s = s as f32;
+                for way in &ways {
+                    let lines = lines_of(&ps, way);
+                    let widths: Vec<f32> = lines.iter().map(|l| self.width(s, l)).collect();
+                    if widths.iter().any(|&w| w > max_w) {
+                        continue;
+                    }
+                    let torn = if parts { way.iter().filter(|&&c| !ps[c].parts).count() } else { 0 };
+                    let value = s - TORN_PX * torn as f32;
+                    let widest = widths.iter().cloned().fold(0.0, f32::max);
+                    let better = match &best {
+                        None => true,
+                        Some((v, n, w, _, _)) => value > *v || (value == *v && (lines.len() < *n || (lines.len() == *n && widest < *w))),
+                    };
+                    if better {
+                        best = Some((value, lines.len(), widest, lines, s));
+                    }
+                }
+            }
+            if let Some((_, _, _, lines, s)) = best {
                 return (lines, s);
+            }
+        } else {
+            for s in (min..=size).rev() {
+                let s = s as f32;
+                let lines = self.wrap(s, text, max_w);
+                if lines.len() <= max_lines && lines.iter().all(|l| self.width(s, l) <= max_w) {
+                    return (lines, s);
+                }
             }
         }
         let s = min as f32;
@@ -183,4 +219,106 @@ impl Font {
     }
 }
 
+/// A piece of text a line may break after, and how it joins the one before.
+#[derive(Debug, Clone, PartialEq)]
+struct Piece {
+    text: String,
+    /// a space before it (else it follows a slash at once)
+    space: bool,
+    /// a line breaking before it parts the text where it parts by itself (artists, a remix)
+    parts: bool,
+}
+
+/// Pieces: the words, a word with a slash in two ("SUN/" "THE").
+fn pieces(text: &str) -> Vec<Piece> {
+    const JOINERS: [&str; 13] = ["&", "+", "/", "x", "feat", "feat.", "ft", "ft.", "featuring", "vs", "vs.", "-", "–"];
+    let mut out: Vec<Piece> = Vec::new();
+    for word in text.split_whitespace() {
+        let joiner = JOINERS.contains(&word.to_lowercase().as_str()) || word.starts_with('(');
+        let after_comma = out.last().is_some_and(|p| p.text.ends_with(',') || p.text.ends_with('/'));
+        let mut first = true;
+        let mut rest = word;
+        while !rest.is_empty() {
+            // after a slash, unless it is inside a short name ("AC/DC")
+            let cut = rest.char_indices().find(|&(i, c)| c == '/' && i + 1 < rest.len()).map(|(i, _)| i + 1);
+            let (head, tail) = match cut {
+                Some(i) => rest.split_at(i),
+                None => (rest, ""),
+            };
+            let after_slash = !first && out.last().is_some_and(|p| p.text.trim_end_matches('/').chars().count() >= 3 && tail.chars().count() + head.chars().count() >= 3);
+            let space = first && !out.is_empty();
+            out.push(Piece { text: head.to_string(), space, parts: (first && (joiner || after_comma)) || after_slash });
+            first = false;
+            rest = tail;
+        }
+    }
+    out
+}
+
+/// More pieces or lines than this: the greedy wrap (the ways to break would grow too many).
+const MAX_PIECES: usize = 24;
+const MAX_LINES: usize = 3;
+/// What a line break inside a part costs, in pixels of size.
+const TORN_PX: f32 = 3.0;
+
+/// Every way to break `n` pieces into 1..=max_lines lines: the pieces each new line starts with.
+fn cuts(n: usize, max_lines: usize) -> Vec<Vec<usize>> {
+    fn go(from: usize, n: usize, left: usize, cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        out.push(cur.clone());
+        if left == 0 {
+            return;
+        }
+        for c in from + 1..n {
+            cur.push(c);
+            go(c, n, left - 1, cur, out);
+            cur.pop();
+        }
+    }
+    let mut out = Vec::new();
+    go(0, n, max_lines.saturating_sub(1), &mut Vec::new(), &mut out);
+    out
+}
+
+/// The lines of one way to break.
+fn lines_of(ps: &[Piece], way: &[usize]) -> Vec<String> {
+    let mut lines = Vec::with_capacity(way.len() + 1);
+    let mut from = 0;
+    for &to in way.iter().chain(std::iter::once(&ps.len())) {
+        let mut l = String::new();
+        for (i, p) in ps[from..to].iter().enumerate() {
+            if i > 0 && p.space {
+                l.push(' ');
+            }
+            l.push_str(&p.text);
+        }
+        lines.push(l);
+        from = to;
+    }
+    lines
+}
+
 pub type SharedFont = Arc<Font>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_break_where_the_text_parts() {
+        let f = Font::get("montserrat-extrabold");
+        // artists joined by a slash: the second one on its own line, not torn after "SUN/THE"
+        let (lines, size) = f.fit_lines("EMPIRE OF THE SUN/THE SHAPESHIFTERS", 176.0, 20, 14, 2);
+        assert_eq!(lines, ["EMPIRE OF THE SUN/", "THE SHAPESHIFTERS"], "at {size}");
+        // a remix in brackets goes down whole when the line has to break
+        let (lines, _) = f.fit_lines("Reach for the Stars (Radio Edit)", 176.0, 13, 11, 2);
+        assert_eq!(lines, ["Reach for the Stars", "(Radio Edit)"]);
+        // what fits on one line stays on one, as large as it was
+        assert_eq!(f.fit_lines("BODYHEAT", 176.0, 20, 14, 2), (vec!["BODYHEAT".to_string()], 20.0));
+        // a short name with a slash stays whole
+        assert_eq!(pieces("AC/DC").iter().filter(|p| p.parts).count(), 0);
+        // too long for the lines: cut with an ellipsis at the smallest size
+        let (lines, size) = f.fit_lines(&"VERY LONG NAME ".repeat(12), 176.0, 20, 14, 2);
+        assert_eq!((lines.len(), size), (2, 14.0));
+        assert!(lines[1].ends_with('…'));
+    }
+}

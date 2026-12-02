@@ -106,6 +106,46 @@ pub fn fill_masked(img: &mut RgbImage, color: Color, mask: &GrayImage, ox: i32, 
     }
 }
 
+/// The mean colour of the w x h box at (x, y), the part of it on the image.
+pub fn mean_color(img: &RgbImage, x: i32, y: i32, w: u32, h: u32) -> Color {
+    let (mut sum, mut n) = ([0u64; 3], 0u64);
+    for py in y.max(0)..(y + h as i32).min(img.height() as i32) {
+        for px in x.max(0)..(x + w as i32).min(img.width() as i32) {
+            let p = img.get_pixel(px as u32, py as u32);
+            for i in 0..3 {
+                sum[i] += u64::from(p.0[i]);
+            }
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return [0, 0, 0];
+    }
+    sum.map(|s| (s / n) as u8)
+}
+
+/// What stands in for a cover a song has not got: a tile a shade off the picture under it, with a
+/// record on it whose label is `accent`.
+pub fn record_tile(img: &mut RgbImage, x: i32, y: i32, w: u32, h: u32, radius: f32, accent: Color) {
+    let under = mean_color(img, x, y, w, h);
+    let light = 0.299 * f32::from(under[0]) + 0.587 * f32::from(under[1]) + 0.114 * f32::from(under[2]) > 140.0;
+    let toward: Color = if light { [0, 0, 0] } else { [255, 255, 255] };
+    let tile: Color = std::array::from_fn(|i| (f32::from(under[i]) * 0.88 + f32::from(toward[i]) * 0.12).round() as u8);
+    fill_masked(img, tile, &rounded_mask(w, h, radius), x, y, 1.0);
+    let (cx, cy, r) = (w as f32 / 2.0, h as f32 / 2.0, w.min(h) as f32 * 0.4);
+    let dist = move |px: f32, py: f32| ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+    let groove = (r * 0.012).max(0.45);
+    let parts: [(GrayImage, Color); 4] = [
+        (coverage(w, h, |px, py| dist(px, py) <= r), [17, 17, 21]),
+        (coverage(w, h, |px, py| [0.56, 0.7, 0.84].iter().any(|g| (dist(px, py) - r * g).abs() <= groove)), [46, 46, 54]),
+        (coverage(w, h, |px, py| dist(px, py) <= r * 0.36), accent),
+        (coverage(w, h, |px, py| dist(px, py) <= (r * 0.05).max(1.2)), tile),
+    ];
+    for (mask, c) in &parts {
+        fill_masked(img, *c, mask, x, y, 1.0);
+    }
+}
+
 pub fn fill_rect(img: &mut RgbImage, x0: i32, y0: i32, x1: i32, y1: i32, color: Color) {
     for y in y0.max(0)..=y1.min(img.height() as i32 - 1) {
         for x in x0.max(0)..=x1.min(img.width() as i32 - 1) {

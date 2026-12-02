@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Thumb } from './Lightbox'
 import { CuMap, subchColor } from './CuMap'
 import type { LiveService, MuxStats, MuxView, OutputView, ServiceState, SourceStats } from './types'
-import { ago, clock, Dls, hex, InputRows, Meter, Switch } from './ui'
+import { ago, clock, Dls, hex, HLS_WARNING, InputRows, isHls, Meter, Switch } from './ui'
 
 export interface EventItem {
   at: number
@@ -227,7 +227,7 @@ export function Sources({ d }: { d: Data }) {
           <div key={s.id} className="card">
             <div className="card-head">
               <span className="card-title">{s.id}</span>
-              <span className={'pill ' + (!s.connected ? 'bad' : s.silentS >= 10 || s.noiseS >= 10 || s.backup ? 'warn' : 'ok')}>
+              <span className={'pill ' + (!s.connected || isHls(s.url, s.codec) ? 'bad' : s.silentS >= 10 || s.noiseS >= 10 || s.backup ? 'warn' : 'ok')} title={isHls(s.url, s.codec) ? HLS_WARNING : undefined}>
                 {!s.connected ? 'stream down' : s.noiseS >= 10 ? 'noise' : s.silentS >= 10 ? `silent ${s.silentS} s` : s.backup ? 'on backup' : s.codec}
               </span>
             </div>

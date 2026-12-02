@@ -28,8 +28,8 @@ container, a web UI for everything, nothing else to install.
 
 ## What it does
 
-- **Stations**: a stream (MP3, AAC or lossless FLAC) with backup streams that take over when it
-  fails, song titles from the stream or your playout, radio text with DL Plus, slides in sixteen
+- **Stations**: a stream (MP3, AAC or lossless FLAC; HLS works too, though it is not a good input
+  for DAB) with backup streams that take over when it fails, song titles from the stream or your playout, radio text with DL Plus, slides in sixteen
   looks drawn with your logo and the cover of the song, notices in six looks, a slide for silence,
   a logo for the programme guide.
 - **Muxes**: any number, a station on several with its own bitrate and protection, a capacity map,

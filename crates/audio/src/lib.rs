@@ -1,9 +1,10 @@
-//! Audio of one source: an Icecast / HTTP stream (MP3, AAC or FLAC, the last one bare or in Ogg)
-//! decoded to 48 kHz stereo, played out a fixed delay behind the live edge; levels, silence and
+//! Audio of one source: an Icecast / HTTP stream (MP3, AAC or FLAC, the last one bare or in Ogg),
+//! or an HLS playlist of MP3 or AAC (not a good input for DAB, see `hls`), decoded to 48 kHz stereo, played out a fixed delay behind the live edge; levels, silence and
 //! the title as heard (from ICY blocks or the comments of the stream). Backup URLs take over when
 //! the main stream fails and give way again once it is back.
 
 pub mod frames;
+mod hls;
 mod ogg;
 
 use std::collections::VecDeque;
@@ -226,11 +227,13 @@ pub(crate) struct Sink<'a> {
     /// the second being measured: energy, frames
     acc: (f64, usize),
     levels: Levels,
+    /// what the stream comes in, after the name of its codec (" over HLS")
+    over: &'static str,
 }
 
 impl<'a> Sink<'a> {
     pub(crate) fn new(ring: &'a SharedRing, max_samples: usize) -> Self {
-        Self { ring, max_samples, resampler: None, stereo: Vec::new(), out48: Vec::new(), faded: 0, conn: None, acc: (0.0, 0), levels: Levels::default() }
+        Self { ring, max_samples, resampler: None, stereo: Vec::new(), out48: Vec::new(), faded: 0, conn: None, acc: (0.0, 0), levels: Levels::default(), over: "" }
     }
 
     fn watched(ring: &'a SharedRing, max_samples: usize, conn: &'a Conn<'a>) -> Self {
@@ -319,7 +322,7 @@ impl<'a> Sink<'a> {
     }
 
     pub(crate) fn codec(&self, name: &str) {
-        self.ring.lock().codec = name.into();
+        self.ring.lock().codec = format!("{name}{}", self.over);
     }
 }
 
@@ -508,6 +511,8 @@ fn read_stream(url: &str, ring: &SharedRing, conn: &Conn, max_samples: usize) ->
     let resp = agent.get(&address).set("Icy-MetaData", "1").call().map_err(|e| e.to_string().replace(&address, url))?;
     let metaint: usize = resp.header("icy-metaint").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     let ctype = resp.header("content-type").unwrap_or("").to_ascii_lowercase();
+    // where the server put it in the end: the addresses in a playlist count from there
+    let at = resp.get_url().to_string();
     {
         let mut r = ring.lock();
         r.connected = true;
@@ -520,6 +525,14 @@ fn read_stream(url: &str, ring: &SharedRing, conn: &Conn, max_samples: usize) ->
     // of MP3 and AAC to look for
     let mut head = [0u8; 4];
     reader.read_exact(&mut head).map_err(|_| "stream ended".to_string())?;
+    if hls::is_playlist(&ctype, &head) {
+        let mut text = head.to_vec();
+        reader.take(1 << 20).read_to_end(&mut text).map_err(|e| e.to_string())?;
+        let hls = hls::Hls::open(agent, at, String::from_utf8_lossy(&text).into_owned(), ring.clone(), &conn.leave, conn.stop)?;
+        let mut sink = Sink::watched(ring, max_samples, conn);
+        sink.over = " over HLS";
+        return read_frames(hls, Dec::Unknown, &mut sink, stop);
+    }
     let reader = std::io::Cursor::new(head).chain(reader);
     let mut sink = Sink::watched(ring, max_samples, conn);
     match &head {

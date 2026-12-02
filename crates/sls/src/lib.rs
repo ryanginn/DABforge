@@ -23,22 +23,22 @@ pub use text::PAIRS;
 pub const W: u32 = 320;
 pub const H: u32 = 240;
 
-fn jpeg(img: &RgbImage, quality: u8, full_chroma: bool) -> Option<Vec<u8>> {
+fn jpeg(img: &RgbImage, quality: u8) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     let mut enc = jpeg_encoder::Encoder::new(&mut buf, quality);
-    enc.set_sampling_factor(if full_chroma { jpeg_encoder::SamplingFactor::R_4_4_4 } else { jpeg_encoder::SamplingFactor::R_4_2_0 });
+    enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_0);
     enc.set_optimized_huffman_tables(true);
     enc.encode(img.as_raw(), img.width() as u16, img.height() as u16, jpeg_encoder::ColorType::Rgb).ok()?;
     Some(buf)
 }
 
-/// Baseline JPEG no larger than `max_bytes`: full chroma (thin coloured logo lines stay sharp) from
-/// quality 90 down to 60, then 4:2:0 from 70 down to 20; the smallest one if nothing fits.
+/// Baseline JPEG no larger than `max_bytes`, from quality 90 down to 20; the smallest one if nothing
+/// fits. Chroma at half resolution (4:2:0), as slides commonly are: the most common form, which
+/// decoders in hardware take too.
 pub fn encode_jpeg(img: &RgbImage, max_bytes: usize) -> Vec<u8> {
     let mut smallest: Option<Vec<u8>> = None;
-    let tries = (60..=90).rev().step_by(5).map(|q| (q, true)).chain((20..=70).rev().step_by(5).map(|q| (q, false)));
-    for (q, full) in tries {
-        if let Some(b) = jpeg(img, q, full) {
+    for q in (20..=90).rev().step_by(5) {
+        if let Some(b) = jpeg(img, q) {
             if b.len() <= max_bytes {
                 return b;
             }

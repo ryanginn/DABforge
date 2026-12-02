@@ -90,6 +90,15 @@ pub fn short_label_ok(label: &str, short: &str) -> bool {
     short.chars().all(|c| rest.any(|l| l == c))
 }
 
+/// Whether a stream address is an HLS playlist (.m3u8), as far as the address tells.
+pub fn is_hls(address: &str) -> bool {
+    address.split(['?', '#']).next().unwrap_or("").trim().to_ascii_lowercase().ends_with(".m3u8")
+}
+
+/// What is said of an HLS input: it works, and it is not a good one for DAB.
+pub const HLS_WARNING: &str =
+    "is HLS, not a recommended input for DAB: it runs 10 to 30 s behind live and comes in segments, and one that comes late is a gap on air; take an Icecast stream of the station when there is one";
+
 /// Capacity used by a mux in CU; sub-channels with an invalid size count as 0 (validate reports them).
 pub fn cu_used(mux: &Mux) -> u32 {
     mux.subchannels.iter().filter_map(|s| cu::size_cu(s.bitrate, s.protection).ok()).sum()
@@ -175,6 +184,9 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
         if st.inputs.is_empty() {
             c.warning(&place, "no stream");
         }
+        for (i, _) in st.inputs.iter().enumerate().filter(|(_, a)| is_hls(a)) {
+            c.warning(&place, format!("{} {HLS_WARNING}", if i == 0 { "the stream".to_string() } else { format!("backup {i}") }));
+        }
         c.variables(&place, st.dls.as_ref(), st.sls.as_ref());
         if let Some(sid) = st.sid {
             if sid.0 == 0 {
@@ -254,6 +266,9 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
         c.unique(&place, "output", s.outputs.iter().map(|o| o.id.as_str()));
         if s.inputs.is_empty() {
             c.warning(&place, "no inputs");
+        }
+        for (i, _) in s.inputs.iter().enumerate().filter(|(_, a)| is_hls(a)) {
+            c.warning(&place, format!("{} {HLS_WARNING}", if i == 0 { "the stream".to_string() } else { format!("backup {i}") }));
         }
         for o in &s.outputs {
             let oplace = format!("{place} / output {}", o.id);
@@ -614,6 +629,17 @@ rotate_s = 12
         assert_eq!(cu_used(&cfg.muxes[0]), 72);
         let again = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
         assert_eq!(cfg, again);
+    }
+
+    #[test]
+    fn an_hls_input_goes_with_a_warning() {
+        let mut cfg = Config::from_toml(SAMPLE).unwrap();
+        cfg.sources[0].inputs = vec!["http://example.invalid/stream".into(), "https://cdn.example.invalid/live/index.M3U8?token=x".into()];
+        assert!(is_hls(&cfg.sources[0].inputs[1]) && !is_hls(&cfg.sources[0].inputs[0]) && !is_hls("http://example.invalid/list.m3u"));
+        assert_eq!(errors(&cfg), Vec::<String>::new());
+        let hls: Vec<String> = validate(&cfg).into_iter().filter(|i| i.level == Level::Warning && i.message.contains("HLS")).map(|i| i.message).collect();
+        assert_eq!(hls.len(), 1, "{hls:?}");
+        assert!(hls[0].starts_with("backup 1 is HLS"), "{hls:?}");
     }
 
     #[test]

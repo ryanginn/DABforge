@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { TextList, getAt, useEd, type J, type Path } from '../cfgkit'
 import { sectionId } from '../layout'
 import type { SourceStats } from '../types'
-import { inputName, inputState } from '../ui'
+import { HLS_WARNING, HlsPill, inputName, inputState, isHls } from '../ui'
 import { AAC_RATES, MP2_RATES, PROTECTIONS } from './model'
 
 /** `id`: the name the page's list of sections jumps to. */
@@ -195,6 +195,8 @@ export function StreamRows({ p, src }: { p: Path; src?: SourceStats }) {
     <>
       {list.map((u, i) => {
         const st = inputState(src, i, u)
+        const hls = isHls(u)
+        const line = st?.line ?? (i === 0 ? 'Icecast or Shoutcast: MP3, AAC or FLAC (HLS too, not recommended)' : undefined)
         return (
           <Row
             key={i}
@@ -202,10 +204,20 @@ export function StreamRows({ p, src }: { p: Path; src?: SourceStats }) {
             label={
               <>
                 {i === 0 ? 'Stream' : inputName(i)}
+                {hls && <HlsPill />}
                 {st && <span className={'pill ' + st.cls}>{st.word}</span>}
               </>
             }
-            hint={st?.line ?? (i === 0 ? 'Icecast or Shoutcast: MP3, AAC or FLAC' : undefined)}
+            hint={
+              hls ? (
+                <>
+                  <span className="bad-text">{HLS_WARNING}</span>
+                  {st?.line && <span> {st.line}</span>}
+                </>
+              ) : (
+                line
+              )
+            }
           >
             <span className="set-inline stream-line">
               <input type="text" value={u} placeholder={i === 0 ? 'http://stream.example:8000/radio' : 'http://backup.example:8000/radio'} spellCheck={false} onChange={(e) => put(list.map((x, k) => (k === i ? e.target.value : x)))} />

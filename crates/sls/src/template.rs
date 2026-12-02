@@ -23,6 +23,24 @@ fn color(s: &str) -> draw::Color {
     parse_color(s).unwrap_or([255, 255, 255])
 }
 
+/// Whether a picture shows whole in a w x h frame: it is shrunk to fit, or has about its shape.
+fn fits_whole(pic: &RgbImage, w: u32, h: u32, fit: &str) -> bool {
+    let (a, b) = (pic.width() as f32 / pic.height().max(1) as f32, w as f32 / h as f32);
+    fit == "contain" || (a / b).max(b / a) <= 1.15
+}
+
+/// The colour the template gives the title (else the second line, else the first): the label of
+/// the record that stands in for a missing cover.
+fn accent(t: &SlideTemplate) -> draw::Color {
+    let colour_of = |want: &str| {
+        t.layers.iter().find_map(|l| match l {
+            SlideLayer::Text { field, color: c, .. } if field == want => parse_color(c),
+            _ => None,
+        })
+    };
+    ["title", "second", "artist", "main"].into_iter().find_map(colour_of).unwrap_or([200, 200, 206])
+}
+
 fn field_text(field: &str, text: &Option<String>, d: &Data) -> String {
     match field {
         "artist" => d.artist.to_string(),
@@ -84,9 +102,16 @@ fn render_on(mut img: RgbImage, t: &SlideTemplate, assets: &Assets, d: &Data, co
                 let rgb = match source.as_str() {
                     "cover" => cover.cloned(),
                     "logo" => assets.logo.clone(),
+                    // the logo stands in for the cover only where it fits whole
+                    "cover_or_logo" => cover.cloned().or_else(|| assets.logo.clone().filter(|l| fits_whole(l, w, h, fit))),
                     _ => cover.cloned().or_else(|| assets.logo.clone()),
                 };
-                let Some(rgb) = rgb else { continue };
+                let Some(rgb) = rgb else {
+                    if matches!(source.as_str(), "cover" | "cover_or_logo") {
+                        draw::record_tile(&mut img, *x, *y, w, h, *radius, accent(t));
+                    }
+                    continue;
+                };
                 let pic = if fit == "contain" {
                     let s = (w as f32 / rgb.width() as f32).min(h as f32 / rgb.height() as f32);
                     imageops::resize(&rgb, ((rgb.width() as f32 * s) as u32).max(1), ((rgb.height() as f32 * s) as u32).max(1), FilterType::Lanczos3)
@@ -184,4 +209,40 @@ pub fn starter(style: &str) -> SlideTemplate {
         ],
     };
     SlideTemplate { layers }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slide(logo: Option<RgbImage>, cover: Option<&RgbImage>) -> RgbImage {
+        let t = SlideTemplate {
+            layers: vec![
+                SlideLayer::Fill { color: "#2a1830".into() },
+                image("cover_or_logo", 18, 80, 96, 96, 6.0, false, "cover"),
+                text("title", "montserrat-extrabold", 13, 11, "#ffad45", 126, 120, 150, "left"),
+            ],
+        };
+        let assets = Assets { logo, ..Default::default() };
+        render(&t, &assets, &Data { title: "A Song", ..Default::default() }, cover)
+    }
+
+    #[test]
+    fn a_song_without_a_cover_gets_a_record_not_a_cut_logo() {
+        let red = |w, h| RgbImage::from_pixel(w, h, Rgb([220, 20, 20]));
+        // beside the hole in the middle
+        let centre = |img: &RgbImage| img.get_pixel(72, 128).0;
+        let edge = |img: &RgbImage| img.get_pixel(24, 128).0;
+        // a logo of another shape would be cut: a record with the title's colour on its label
+        let img = slide(Some(red(320, 240)), None);
+        assert_eq!(centre(&img), [255, 173, 69]);
+        let tile = edge(&img);
+        assert!(tile[0] > 0x2a && tile[0] < 0x50 && tile[1] > 0x18, "a tile a shade lighter than the slide: {tile:?}");
+        // a square logo shows whole, a cover always
+        assert_eq!(centre(&slide(Some(red(200, 200)), None)), [220, 20, 20]);
+        let blue = RgbImage::from_pixel(300, 300, Rgb([20, 40, 220]));
+        assert_eq!(centre(&slide(Some(red(320, 240)), Some(&blue))), [20, 40, 220]);
+        // no logo at all: the record too
+        assert_eq!(centre(&slide(None, None)), [255, 173, 69]);
+    }
 }

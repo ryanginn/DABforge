@@ -47,7 +47,7 @@ import {
   TogF,
 } from "./ui";
 import { liveOf } from "./live";
-import { Meter } from "../ui";
+import { HlsPill, isHls, Meter } from "../ui";
 import { Thumb } from "../Lightbox";
 import { CarrierPill, StationAside } from "./aside";
 import {
@@ -1608,6 +1608,9 @@ export function StationsListPage({ go, d }: { go: Go; d: Data }) {
                         <td rowSpan={ls?.dls ? 2 : 1}>
                           <div className="set-name">
                             {st.label || st.id}
+                            {(st.inputs ?? []).some((u: string) => isHls(u)) && (
+                              <HlsPill />
+                            )}
                             {st.from && (
                               <span
                                 className="pill off plain"

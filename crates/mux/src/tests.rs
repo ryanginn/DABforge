@@ -564,3 +564,48 @@ fn linking_and_frequencies_come_every_four_seconds() {
         assert!(longest * 24 <= 4_200, "FIG 0/{ext}: {} ms between", longest * 24);
     }
 }
+
+/// A full multiplex: 21 stations with slideshow and a packet data service. Its MCI alone takes most
+/// of the FIC.
+fn full_mux() -> String {
+    let mut t = String::from("[[mux]]\nid = \"full\"\neid = \"0x5001\"\necc = \"0xE0\"\nlabel = \"Full Mux\"\nshort_label = \"Full\"\n");
+    for i in 0..21 {
+        t += &format!(
+            "\n[[mux.service]]\nid = \"s{i}\"\nsid = \"0x5{:03X}\"\nlabel = \"Station {i:02}\"\nshort_label = \"St{i:02}\"\npty = 10\n[[mux.service.component]]\nsubchannel = \"c{i}\"\nuser_apps = [\"slideshow\"]\n",
+            0xF00 + i
+        );
+        t += &format!("\n[[mux.subchannel]]\nid = \"c{i}\"\nsubch_id = {i}\nkind = \"dabplus\"\nbitrate = 48\nprotection = \"3-A\"\ninput = {{ kind = \"zmq\", uri = \"tcp://*:{}\" }}\n", 9100 + i);
+    }
+    t += "\n[[mux.service]]\nid = \"spi\"\nsid = \"0xE0500101\"\nlabel = \"Programme Guide\"\nshort_label = \"Guide\"\n[[mux.service.component]]\nsubchannel = \"spi\"\nuser_apps = [\"spi\"]\ndata_type = 60\npacket_address = 1\ndata_groups = true\n";
+    t += "\n[[mux.subchannel]]\nid = \"spi\"\nsubch_id = 30\nkind = \"enhanced_packet\"\nbitrate = 16\nprotection = \"3-A\"\ninput = { kind = \"file\", path = \"/dev/null\" }\n";
+    t
+}
+
+#[test]
+fn a_full_multiplex_still_sends_its_labels() {
+    let cfg = Config::from_toml(&full_mux()).unwrap();
+    let mut m = Multiplexer::new(&cfg.muxes[0]).unwrap();
+    // 3 s: labels, ECC and programme types each have their turn more than once
+    let mut labels = std::collections::BTreeSet::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for i in 0..125u64 {
+        let (fic, _) = m.next(1_764_400_000_000 + i * 24);
+        for fib in fic.chunks(32) {
+            let mut p = 0;
+            while p < 30 && fib[p] != 0xFF {
+                let t = fib[p] >> 5;
+                let len = (fib[p] & 0x1F) as usize;
+                if t == 0 {
+                    seen.insert(format!("0/{}", fib[p + 1] & 0x1F));
+                } else if t == 1 && fib[p + 1] & 0x07 == 1 {
+                    labels.insert(u16::from_be_bytes([fib[p + 2], fib[p + 3]]));
+                }
+                p += 1 + len;
+            }
+        }
+    }
+    assert_eq!(labels.len(), 21, "station labels sent: {labels:X?}");
+    for k in ["0/9", "0/17", "0/13", "0/10"] {
+        assert!(seen.contains(k), "FIG {k} missing: {seen:?}");
+    }
+}

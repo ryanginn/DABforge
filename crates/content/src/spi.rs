@@ -65,45 +65,59 @@ fn air_logos(doc: &SpiDoc, found: &Found) -> Vec<Logo> {
     logos(doc, found, false)
         .into_iter()
         .map(|l| {
-            let png = small(&l.png);
+            let png = for_air(&l.png, l.width, l.height);
             Logo { name: format!("{}_{}_{:04x}.png", sid_text(l.sid), l.width, hash(&[&png]) & 0xFFFF), png, ..l }
         })
         .collect()
 }
 
-/// Largest logo on air: one in full colours (with transparency) up to this size goes as it is.
-const LOGO_MAX: usize = 25_000;
+/// Largest mean difference (per channel, of 255) a logo may take from fewer colours than 256: so
+/// little that the picture looks the same.
+const MAX_PALETTE_ERROR: f32 = 2.5;
 
-/// A logo of at most LOGO_MAX bytes: as it is when it fits, else with a palette of at most 256
-/// colours (and their transparency), fewer while it is still larger. Median cut over the colours.
-fn small(png_in: &[u8]) -> Vec<u8> {
-    if png_in.len() <= LOGO_MAX {
-        return png_in.to_vec();
-    }
+/// A logo as it goes on air, in the size the document gives it whatever size it came in. The two
+/// small types (32x32, 112x32) as PNG with a palette of 256 colours, as TS 102 818 (5.8) asks of
+/// them; the larger ones as small as they can be (TS 102 371, 6.2): with a palette too, of as few
+/// colours as keep the picture as it is, or in full colours where that is smaller.
+fn for_air(png_in: &[u8], w: u32, h: u32) -> Vec<u8> {
     let Ok(img) = image::load_from_memory(png_in) else { return png_in.to_vec() };
-    let img = img.to_rgba8();
-    let mut best = png_in.to_vec();
-    for colours in [256, 128, 64, 32] {
+    let mut img = img.to_rgba8();
+    if img.dimensions() != (w, h) {
+        img = fit(&img, w, h, 1.0, None);
+    }
+    let palette_type = SIZES.iter().any(|s| (s.0, s.1) == (w, h) && s.2 != "logo_unrestricted");
+    let Some((mut best, _)) = with_palette(&img, 256) else { return png(&img) };
+    if palette_type {
+        return best;
+    }
+    for colours in [128, 64] {
         match with_palette(&img, colours) {
-            Some(p) if p.len() < best.len() => best = p,
-            _ => {}
-        }
-        if best.len() <= LOGO_MAX {
-            break;
+            Some((p, error)) if error <= MAX_PALETTE_ERROR && p.len() < best.len() => best = p,
+            _ => break,
         }
     }
-    best
+    let full = png(&img);
+    if full.len() < best.len() {
+        full
+    } else {
+        best
+    }
 }
 
-/// `img` as a PNG with a palette of at most `colours` colours.
-fn with_palette(img: &image::RgbaImage, colours: usize) -> Option<Vec<u8>> {
+/// `img` as a PNG with a palette of at most `colours` colours (8 bits a pixel), and how far it is from
+/// `img`: the root mean square difference per channel.
+fn with_palette(img: &image::RgbaImage, colours: usize) -> Option<(Vec<u8>, f32)> {
     let px: Vec<[u8; 4]> = img.pixels().map(|p| p.0).collect();
     // the colours with how often they are there
     let mut count: std::collections::HashMap<[u8; 4], u32> = std::collections::HashMap::new();
     for p in &px {
         *count.entry(*p).or_default() += 1;
     }
-    let mut boxes: Vec<Vec<([u8; 4], u32)>> = vec![count.into_iter().collect()];
+    // in a fixed order: the same picture gives the same file, so its name and the version of the
+    // document stay as they are from one build of the carousel to the next
+    let mut colours_there: Vec<([u8; 4], u32)> = count.into_iter().collect();
+    colours_there.sort_unstable();
+    let mut boxes: Vec<Vec<([u8; 4], u32)>> = vec![colours_there];
     while boxes.len() < colours {
         // the box with the widest spread of one channel is cut at its median
         let spread = |b: &Vec<([u8; 4], u32)>| (0..4).map(|c| (c, b.iter().map(|x| x.0[c]).max().unwrap_or(0) - b.iter().map(|x| x.0[c]).min().unwrap_or(0))).max_by_key(|x| x.1).unwrap_or((0, 0));
@@ -135,6 +149,8 @@ fn with_palette(img: &image::RgbaImage, colours: usize) -> Option<Vec<u8>> {
     };
     let mut map: std::collections::HashMap<[u8; 4], u8> = std::collections::HashMap::new();
     let indices: Vec<u8> = px.iter().map(|p| *map.entry(*p).or_insert_with(|| nearest(*p))).collect();
+    let squares: f64 = px.iter().zip(&indices).map(|(p, i)| (0..4).map(|c| f64::from((i32::from(p[c]) - i32::from(palette[usize::from(*i)][c])).pow(2))).sum::<f64>()).sum();
+    let error = (squares / (px.len().max(1) * 4) as f64).sqrt() as f32;
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, img.width(), img.height());
@@ -148,7 +164,7 @@ fn with_palette(img: &image::RgbaImage, colours: usize) -> Option<Vec<u8>> {
         let mut w = enc.write_header().ok()?;
         w.write_image_data(&indices).ok()?;
     }
-    Some(out)
+    Some((out, error))
 }
 
 fn colour(s: &str) -> Option<[u8; 3]> {
@@ -260,8 +276,9 @@ fn iso(unix: u64) -> String {
 }
 
 /// The SI document as XML (TS 102 818): for the web (RadioDNS) and to look at. `logos` are named
-/// as they are served next to it.
-pub fn si_xml(doc: &SpiDoc, logos: &[Logo], version: u16, created_unix: u64) -> String {
+/// as they are served next to it. `on_air`: as it goes on air, without what the basic profile has
+/// not (the descriptions).
+pub fn si_xml(doc: &SpiDoc, logos: &[Logo], version: u16, created_unix: u64, on_air: bool) -> String {
     let lang = xml_escape(&doc.language);
     let mut x = String::new();
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -275,7 +292,7 @@ pub fn si_xml(doc: &SpiDoc, logos: &[Logo], version: u16, created_unix: u64) -> 
         x.push_str("    <service>\n");
         x.push_str(&format!("      <shortName>{}</shortName>\n", xml_escape(&s.short_label)));
         x.push_str(&format!("      <mediumName>{}</mediumName>\n", xml_escape(&s.label)));
-        if let Some(d) = s.description.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        if let Some(d) = s.description.as_deref().map(str::trim).filter(|d| !d.is_empty() && !on_air) {
             x.push_str(&format!("      <mediaDescription>\n        <shortDescription>{}</shortDescription>\n      </mediaDescription>\n", xml_escape(&d.chars().take(180).collect::<String>())));
         }
         for l in logos.iter().filter(|l| l.sid == s.sid) {
@@ -357,9 +374,8 @@ fn service_binary(doc: &SpiDoc, s: &SpiService, logos: &[Logo]) -> Vec<u8> {
     b.extend(tlv(0x29, &tlv(0x80, &bearer_id(doc.ecc, doc.eid, s.sid, s.scids))));
     b.extend(text_el(0x10, &s.short_label));
     b.extend(text_el(0x11, &s.label));
-    if let Some(d) = s.description.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
-        b.extend(tlv(0x13, &text_el(0x1A, &d.chars().take(180).collect::<String>())));
-    }
+    // no description: it belongs to the advanced profile (TS 102 371, A.1), and the document on air
+    // is the basic one that every receiver decodes; the web has it
     for l in logos.iter().filter(|l| l.sid == s.sid) {
         let mut m = Vec::new();
         let kind = match (l.width, l.height) {
@@ -428,8 +444,9 @@ fn data_group(dg_type: u8, ci: u8, segment: u16, last: bool, tid: u16, seg: &[u8
 }
 
 fn name_param(name: &str) -> Vec<u8> {
-    // character set 0 (EBU Latin): the names are plain ASCII
-    let mut v = vec![0u8];
+    // character set 4 (ISO Latin-1), the one MOT prefers (EN 301 234, 6.2.2.1.1) and national
+    // broadcasters use; the names are plain ASCII, the same in UTF-8
+    let mut v = vec![0x40u8];
     v.extend_from_slice(name.as_bytes());
     v
 }
@@ -459,11 +476,25 @@ pub struct Carousel {
     ci: [u8; 16],
     /// what the last build was made from, its version and when it was made
     last: Option<(u64, u16, u64)>,
+    /// bytes of objects the sub-channel carries in a minute, when its bitrate is known
+    per_minute: Option<usize>,
 }
+
+/// How often the directory goes in a long round (TS 102 371, 6.6: about once a minute).
+const DIRECTORY_EVERY_S: usize = 60;
 
 impl Carousel {
     pub fn new(address: u16, packet_len: usize) -> Self {
-        Self { pk: Packetizer::new(address, packet_len), ci: [0; 16], last: None }
+        Self { pk: Packetizer::new(address, packet_len), ci: [0; 16], last: None, per_minute: None }
+    }
+
+    /// The bitrate of the sub-channel: a round longer than a minute then carries the directory (and
+    /// the document after it) about once a minute instead of once.
+    pub fn with_bitrate(mut self, kbps: u32) -> Self {
+        // of the bytes of the sub-channel about four in five carry objects: the rest goes to the
+        // error protection, the packet and data group headers and padding
+        self.per_minute = Some(kbps as usize * 1000 / 8 * DIRECTORY_EVERY_S * 4 / 5);
+        self
     }
 
     fn entity(&mut self, dg_type: u8, tid: u16, data: &[u8], out: &mut Vec<u8>) {
@@ -518,8 +549,13 @@ impl Carousel {
         // in the order of their names, as the directory says (sorted header information): as
         // broadcasters send it whose logos a car radio shows
         named.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+        let mut si_tid = 0;
         for (name, header, body) in named {
-            objects.push((tid_of(name, body), header, body));
+            let tid = tid_of(name, body);
+            if name == SI_NAME {
+                si_tid = tid;
+            }
+            objects.push((tid, header, body));
         }
         // the directory: size, number of objects, carousel period (not told), segment size, no
         // extension, then every object's transport id and header
@@ -543,12 +579,25 @@ impl Carousel {
             }
             t
         };
-        // on air: the directory once a round, then the document and the logos. A directory sent
-        // more often made a radio draw its logo anew at each one, from one size to another.
+        // on air: the directory, the document right after it so that a radio knows at once the
+        // names of the logos it wants, then the logos (TS 102 371, 6.6). In a round longer than a
+        // minute the directory and the document go again about every minute, not just before
+        // the end of the round.
         let mut packets = Vec::new();
         self.entity(6, dir_tid, &dir, &mut packets);
-        for (tid, _, body) in &objects {
-            self.entity(4, *tid, body, &mut packets);
+        self.entity(4, si_tid, &si, &mut packets);
+        let logos_on_air: Vec<(u16, &[u8])> = objects.iter().filter(|o| o.0 != si_tid).map(|o| (o.0, o.2)).collect();
+        let mut left: usize = logos_on_air.iter().map(|o| o.1.len()).sum();
+        let mut since = dir.len() + si.len();
+        for (tid, body) in logos_on_air {
+            if self.per_minute.is_some_and(|m| since >= m && left >= m / 2) {
+                self.entity(6, dir_tid, &dir, &mut packets);
+                self.entity(4, si_tid, &si, &mut packets);
+                since = dir.len() + si.len();
+            }
+            self.entity(4, tid, body, &mut packets);
+            since += body.len();
+            left -= body.len();
         }
         // the document for the web names the large logo too
         let mut for_web = logos.clone();
@@ -556,7 +605,7 @@ impl Carousel {
             let own = found.get(&s.sid).and_then(|f| f.logos.get(&(600, 600)).cloned());
             own.or_else(|| logo_of(s, 600, 600)).map(|png| Logo { name: format!("{}-600x600.png", sid_text(s.sid)), sid: s.sid, width: 600, height: 600, png })
         }));
-        Built { doc: doc.clone(), xml: si_xml(doc, &for_web, version, created), xml_air: si_xml(doc, &logos, version, created), logos, packets, version }
+        Built { doc: doc.clone(), xml: si_xml(doc, &for_web, version, created, false), xml_air: si_xml(doc, &logos, version, created, true), logos, packets, version }
     }
 }
 
@@ -579,7 +628,7 @@ pub fn web(doc: &SpiDoc, found: &Found, now_unix: u64) -> (String, Vec<Logo>) {
     let all = logos(doc, found, true);
     // the version of what is on air (the large logo is not part of it)
     let version = version_of(content_hash(doc, &air_logos(doc, found)));
-    (si_xml(doc, &all, version, now_unix), all)
+    (si_xml(doc, &all, version, now_unix, false), all)
 }
 
 #[cfg(test)]
@@ -655,16 +704,21 @@ mod tests {
         let mut bearers = Vec::new();
         services[0].find_all("bearer", &mut bearers);
         assert!(bearers.is_empty());
+        // the description is not in the basic profile: on the web only
+        let mut descriptions = Vec::new();
+        services[0].find_all("shortDescription", &mut descriptions);
+        assert!(descriptions.is_empty());
     }
 
     #[test]
     fn the_xml_names_every_bearer() {
-        let x = si_xml(&doc(), &[], 3, 1_796_000_000);
+        let x = si_xml(&doc(), &[], 3, 1_796_000_000, false);
         assert!(x.contains("originator=\"Example Radio Group\""));
         assert!(x.contains("<bearer id=\"dab:4e1.4abc.4001.0\""));
         assert!(x.contains("<bearer id=\"fm:4e1.4001.10140\""));
         assert!(x.contains("<bearer id=\"https://stream.example/one.mp3\""));
         assert!(x.contains("Music &amp; news &lt;all day&gt;"));
+        assert!(!si_xml(&doc(), &[], 3, 1_796_000_000, true).contains("Music"), "on air without the description");
     }
 
     #[test]
@@ -702,32 +756,16 @@ mod tests {
             // short, with the station, the width and a sum of the picture
             assert!(l.name.starts_with(&format!("4001_{}_", l.width)) && l.name.len() <= 17, "{}", l.name);
         }
-        // a logo larger than LOGO_MAX goes as a picture with a palette, the same size, its
-        // transparency kept; a smaller one as it is
-        let mut seed = 1u32;
-        let busy = image::RgbaImage::from_fn(320, 240, |x, y| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            image::Rgba([(x * 255 / 320) as u8, (y * 255 / 240) as u8, (seed >> 29) as u8 * 30, if x < 20 { 0 } else { 255 }])
-        });
-        let mut full = Vec::new();
-        busy.write_to(&mut std::io::Cursor::new(&mut full), image::ImageFormat::Png).unwrap();
-        assert!(full.len() > LOGO_MAX);
-        let s = small(&full);
-        assert!(s.len() < full.len(), "{} of {} bytes", s.len(), full.len());
-        let mut tiny = Vec::new();
-        image::RgbaImage::from_pixel(32, 32, image::Rgba([200, 20, 20, 128])).write_to(&mut std::io::Cursor::new(&mut tiny), image::ImageFormat::Png).unwrap();
-        assert_eq!(small(&tiny), tiny, "a small logo goes as it is");
-        let back = image::load_from_memory(&s).unwrap();
-        assert_eq!(back.color(), image::ColorType::Rgba8, "a palette with transparency reads back as RGBA");
-        assert_eq!((back.width(), back.height()), (320, 240));
-        assert_eq!(back.to_rgba8().get_pixel(5, 5).0[3], 0, "transparency kept");
-        assert_eq!(&s[25..26], &[3], "colour type 3: a palette");
         // the data groups of one round: the directory (type 6) only at the start
         let mut packets = magicdab_dab::packet::PacketDecoder::new();
-        let (mut kinds, mut dir) = (Vec::new(), Vec::new());
+        let (mut kinds, mut dir, mut firsts) = (Vec::new(), Vec::new(), Vec::new());
         for frame in built.packets.chunks(96) {
             packets.push(frame, |_, dg| {
                 kinds.push(dg[0] & 0x0F);
+                // the first byte of every first segment of an object
+                if dg[0] & 0x0F == 4 && dg[2] & 0x7F == 0 && dg[3] == 0 {
+                    firsts.push(dg[9]);
+                }
                 if dg[0] & 0x0F == 6 {
                     // data group header 2 bytes, segment field 2, user access 3, segment header 2
                     dir.extend_from_slice(&dg[9..dg.len() - 2]);
@@ -736,6 +774,8 @@ mod tests {
         }
         let first_other = kinds.iter().position(|&k| k != 6).unwrap();
         assert!(first_other > 0 && kinds[first_other..].iter().all(|&k| k != 6), "{kinds:?}");
+        // and the document right after it
+        assert_eq!(firsts.first(), Some(&0x03), "the SI document (tag 0x03) first after the directory");
         // the directory says it is sorted, and its objects are in the order of their names
         assert_eq!(&dir[11..16], &[0, 3, 0x00, 0x41, 0x01]);
         let mut names = Vec::new();
@@ -744,8 +784,10 @@ mod tests {
             let header = &dir[at + 2..];
             let core = u64::from_be_bytes([0, header[0], header[1], header[2], header[3], header[4], header[5], header[6]]);
             let size = ((core >> 15) & 0x1FFF) as usize;
-            // the content name: parameter 0x0C, its length, the character set byte, the name
+            // the content name: parameter 0x0C, its length, the character set byte (ISO Latin-1),
+            // the name
             let p = header[..size].windows(1).position(|w| w[0] == 0xCC).unwrap();
+            assert_eq!(header[p + 2], 0x40);
             names.push(String::from_utf8_lossy(&header[p + 3..p + 2 + usize::from(header[p + 1])]).to_string());
             at += 2 + size;
         }
@@ -753,6 +795,88 @@ mod tests {
         sorted.sort();
         assert_eq!(names.len(), 1 + built.logos.len());
         assert_eq!(names, sorted);
+    }
+
+    fn png_of(img: &image::RgbaImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    #[test]
+    fn logos_go_with_a_palette_in_the_size_the_document_gives() {
+        // the small types with a palette (colour type 3, 8 bits), whatever they came as
+        let tiny = png_of(&image::RgbaImage::from_pixel(32, 32, image::Rgba([200, 20, 20, 128])));
+        let t = for_air(&tiny, 32, 32);
+        assert_eq!((t[24], t[25]), (8, 3), "8 bits, a palette");
+        // a picture of another size is fitted into the one the document gives
+        let odd = for_air(&png_of(&image::RgbaImage::from_pixel(40, 30, image::Rgba([0, 90, 200, 255]))), 112, 32);
+        assert_eq!(image::load_from_memory(&odd).unwrap().into_rgba8().dimensions(), (112, 32));
+        // a larger one with as few colours as keep it as it is (a logo of flat colours), or in full
+        // colours where that is smaller still (a busy one), each with its transparency
+        let flat = image::RgbaImage::from_fn(320, 240, |x, y| match (x / 40 + y / 40) % 5 {
+            0 => image::Rgba([0, 0, 0, 0]),
+            n => image::Rgba([n as u8 * 50, 255 - n as u8 * 40, 30, 255]),
+        });
+        let (p256, _) = with_palette(&flat, 256).unwrap();
+        let f = for_air(&png_of(&flat), 320, 240);
+        assert!(f.len() <= p256.len());
+        // the same picture, the same file
+        assert_eq!(for_air(&png_of(&flat), 320, 240), f);
+        assert_eq!(with_palette(&flat, 256).unwrap().0, p256);
+        assert_eq!(with_palette(&flat, 64).unwrap().1, 0.0, "few colours: no difference at all");
+        let mut seed = 1u32;
+        let busy = image::RgbaImage::from_fn(320, 240, |x, y| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgba([(x * 255 / 320) as u8, (y * 255 / 240) as u8, (seed >> 29) as u8 * 30, if x < 20 { 0 } else { 255 }])
+        });
+        let full = png_of(&busy);
+        let b = for_air(&full, 320, 240);
+        assert!(b.len() < full.len() && b.len() <= with_palette(&busy, 256).unwrap().0.len(), "{} of {} bytes", b.len(), full.len());
+        assert_eq!(image::load_from_memory(&b).unwrap().to_rgba8().get_pixel(5, 5).0[3], 0, "transparency kept");
+    }
+
+    #[test]
+    fn a_long_round_carries_the_directory_and_the_document_about_every_minute() {
+        // two stations with logos that do not compress to nothing, through 8 kbps: a round of
+        // some minutes
+        let mut d = doc();
+        let mut seed = 3u32;
+        let noise = image::RgbImage::from_fn(320, 240, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgb([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8])
+        });
+        let path = std::env::temp_dir().join(format!("dabforge-spi-minute-{}.png", std::process::id()));
+        noise.save(&path).unwrap();
+        for s in &mut d.services {
+            s.logo = Some(path.to_string_lossy().into_owned());
+        }
+        let len = usize::from(dabforge_config::packet_len_for(8));
+        let built = Carousel::new(1, len).with_bitrate(8).build(&d, 1_796_000_000);
+        let once = Carousel::new(1, len).build(&d, 1_796_000_000);
+        let _ = std::fs::remove_file(&path);
+        let groups = |packets: &[u8]| {
+            let mut dec = magicdab_dab::packet::PacketDecoder::new();
+            let mut out: Vec<(u8, u8)> = Vec::new();
+            for frame in packets.chunks(len) {
+                dec.push(frame, |_, dg| {
+                    if dg[2] & 0x7F == 0 && dg[3] == 0 {
+                        out.push((dg[0] & 0x0F, dg[9]));
+                    }
+                });
+            }
+            out
+        };
+        // a minute of 8 kbps carries some 48 kB of objects
+        let seconds = built.packets.len() as f32 / 1000.0;
+        let g = groups(&built.packets);
+        let dirs: Vec<usize> = g.iter().enumerate().filter(|(_, x)| x.0 == 6).map(|(i, _)| i).collect();
+        assert!(seconds > 120.0 && dirs.len() >= 2 && dirs.len() as f32 <= seconds / 60.0 + 1.0, "{seconds} s, {} directories", dirs.len());
+        for i in &dirs {
+            assert_eq!(g[i + 1], (4, 0x03), "the document right after each directory");
+        }
+        // without the bitrate: once a round
+        assert_eq!(groups(&once.packets).iter().filter(|x| x.0 == 6).count(), 1);
     }
 
     #[test]

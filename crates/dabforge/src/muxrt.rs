@@ -282,7 +282,7 @@ fn make_input(mux: &str, s: &Subchannel, w: &mut Wiring) -> (Box<dyn SubInput>, 
             let buf: Arc<Mutex<Vec<u8>>> = Arc::default();
             // a packet never runs over a frame of the sub-channel: no longer than fits one
             let packet_len = (*packet_len).min(dabforge_config::packet_len_for(s.bitrate));
-            let mut carousel = dabforge_content::spi::Carousel::new(*address, usize::from(packet_len));
+            let mut carousel = dabforge_content::spi::Carousel::new(*address, usize::from(packet_len)).with_bitrate(s.bitrate);
             let (b, sp, doc, radiodns) = (buf.clone(), stop.clone(), doc.clone(), *radiodns);
             let guides = w.guides.clone();
             let thread_name = name.clone();

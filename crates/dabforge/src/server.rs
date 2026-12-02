@@ -754,7 +754,7 @@ async fn spi_preview(State(app): State<Arc<App>>, Json(r): Json<SpiPreviewReq>) 
         let now = dabforge_monitor::unix_now();
         let mut found = if radiodns { dabforge_content::radiodns::lookup(&doc) } else { Default::default() };
         found.extend(guides.found(&doc));
-        let built = dabforge_content::spi::Carousel::new(1, usize::from(dabforge_config::packet_len_for(bitrate))).build_with(&doc, &found, now);
+        let built = dabforge_content::spi::Carousel::new(1, usize::from(dabforge_config::packet_len_for(bitrate))).with_bitrate(bitrate).build_with(&doc, &found, now);
         serde_json::json!({
             "xml": built.xml,
             "xmlAir": built.xml_air,

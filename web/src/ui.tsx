@@ -3,6 +3,19 @@ import type { LiveService, SourceStats } from './types'
 
 export const hex = (v: number, n: number) => v.toString(16).toUpperCase().padStart(n, '0')
 
+/** Whether a stream is HLS: its address names an .m3u8 playlist, or it is read as one. */
+export const isHls = (url?: string, codec?: string) => /\.m3u8$/i.test((url ?? '').trim().split(/[?#]/)[0]) || !!codec?.includes('HLS')
+
+/** What is said of an HLS input wherever it shows: it works, and it is not a good one for DAB. */
+export const HLS_WARNING = 'HLS is not a recommended input for DAB: it runs 10 to 30 s behind live and comes in segments, and one that comes late is a gap on air. Take an Icecast stream of the station when there is one.'
+
+/** A red mark on an HLS stream. */
+export const HlsPill = () => (
+  <span className="pill bad" title={HLS_WARNING}>
+    HLS, not recommended
+  </span>
+)
+
 export function ago(t: number | null) {
   if (t === null) return ''
   const s = Math.max(0, Math.round(Date.now() / 1000 - t))
@@ -86,6 +99,7 @@ export function InputRows({ s }: { s: SourceStats }) {
               </span>
               {st?.line && <span className="hint">{st.line}</span>}
             </span>
+            {isHls(x.url) && <HlsPill />}
             {st && <span className={'pill ' + st.cls}>{st.word}</span>}
           </div>
         )

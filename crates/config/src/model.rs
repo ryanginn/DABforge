@@ -512,7 +512,8 @@ pub struct Station {
     pub pty: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<u8>,
-    /// main stream first, then backups
+    /// main stream first, then backups: Icecast / HTTP streams of MP3, AAC or FLAC, or HLS
+    /// playlists (.m3u8; read, with a warning: not a good input for DAB)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1456,7 +1457,8 @@ pub enum SlideLayer {
         brightness: f32,
     },
     Image {
-        /// "cover", "logo", "logo_wide", "cover_or_logo", "file"
+        /// "cover", "logo", "logo_wide", "cover_or_logo", "file". A song without a cover gets a
+        /// record on a tile in its place ("cover_or_logo": the logo, when it shows whole there).
         source: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,

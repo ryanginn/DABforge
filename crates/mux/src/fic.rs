@@ -2,6 +2,7 @@
 //! FIG 0/0 opens the first FIB of every fourth frame; the MCI (0/1, 0/2, 0/3, 0/8) comes about ten
 //! times a second, labels and user applications once a second, linking and frequencies every 4 s
 //! (as the national broadcasters send them: a radio that tunes in links the station to FM soon).
+//! When it all does not fit (a full multiplex), every rate stretches, none stops.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -99,10 +100,19 @@ impl Fic {
                 j.next = now + j.period;
             }
         }
-        // most urgent first: the MCI, then the others in order
-        'jobs: for j in &mut self.jobs {
+        // The most overdue first, against each job's own period (ties: the MCI, then the others in
+        // order). The MCI of a full multiplex takes most of the FIC, and as the most urgent job it
+        // started again as soon as it was out: a 21-station multiplex sent nothing but FIG 0/0 to 0/8,
+        // no labels, no ECC, no programme types. Now a job that waits gains on the others and all the
+        // repetition rates stretch together. A FIG that does not fit waits for the next frame, and
+        // smaller ones of the other jobs may still fill what is left.
+        let late = |j: &Job| (now + j.period).saturating_sub(j.next).as_secs_f64() / j.period.as_secs_f64();
+        let mut order: Vec<usize> = (0..self.jobs.len()).filter(|&i| !self.jobs[i].queue.is_empty()).collect();
+        order.sort_by(|&a, &b| late(&self.jobs[b]).total_cmp(&late(&self.jobs[a])).then(a.cmp(&b)));
+        for i in order {
+            let j = &mut self.jobs[i];
             while let Some(f) = j.queue.front() {
-                let Some(fib) = fibs.iter_mut().find(|b| b.len() + f.len() <= FIB_DATA) else { break 'jobs };
+                let Some(fib) = fibs.iter_mut().find(|b| b.len() + f.len() <= FIB_DATA) else { break };
                 fib.extend_from_slice(f);
                 j.queue.pop_front();
             }

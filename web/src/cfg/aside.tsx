@@ -6,7 +6,7 @@ import { tuneListen, useListen } from '../listen'
 import { Thumb } from '../Lightbox'
 import type { Data } from '../pages'
 import type { LiveService, MuxView } from '../types'
-import { ago, hex, inputName, Meter } from '../ui'
+import { ago, hex, HLS_WARNING, inputName, isHls, Meter } from '../ui'
 import { useEd, type J } from '../cfgkit'
 import { liveOf } from './live'
 import { Seg } from './ui'
@@ -130,6 +130,7 @@ export function StationAside({ st, d }: { st: J; d: Data }) {
       {src && (
         <div className="aside-card">
           <h3>Stream coming in</h3>
+          {isHls(src.url, src.codec) && <div className="hint bad-text">{HLS_WARNING}</div>}
           <div className="hint">{src.error ?? `${src.codec}, ${(src.fillMs / 1000).toFixed(1)} s buffered${src.delayMs ? ` (kept at ${(src.delayMs / 1000).toFixed(1)} s)` : ''}${src.underruns ? `, ran dry ${src.underruns} times` : ''}${src.reconnects ? `, ${src.reconnects} reconnects` : ''}`}</div>
           <div className="aside-rows">
             {(src.inputs?.length ?? 0) > 1 && (
