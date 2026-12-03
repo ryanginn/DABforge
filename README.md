@@ -29,10 +29,12 @@ container, a web UI for everything, nothing else to install.
 ## What it does
 
 - **Stations**: a stream (MP3, AAC or lossless FLAC; HLS works too, though it is not a good input
-  for DAB) with backup streams that take over when it fails, song titles from the stream or your playout, radio text with DL Plus, slides in sixteen
+  for DAB), encoded for DAB+ (AAC) or DAB (MP2), with backup streams that take over when it fails, song titles from the stream or your playout, radio text with DL Plus, slides in sixteen
   looks drawn with your logo and the cover of the song, notices in six looks, a slide for silence,
   a logo for the programme guide.
-- **Muxes**: any number, a station on several with its own bitrate and protection, a capacity map,
+- **Muxes**: made by ODR-DabMux (`odr-dabmux/`, see [below](#the-multiplexer-odr-dabmux)),
+  which DABforge writes the config of, starts, feeds and steers; any number of them, a station on
+  several with its own bitrate and protection, a capacity map,
   linking (FM and other muxes) made from what you enter once at the station, announcements, the
   programme guide (SPI) with logos made by itself or looked up through RadioDNS, Journaline news.
 - **Variables in the texts**: `{channel}`, `{mux}`, `{bitrate}` and others in a radio text or on
@@ -51,8 +53,6 @@ container, a web UI for everything, nothing else to install.
 - **Bridge** for a transmitter site: EDI in over a link that loses packets, ETI over ZeroMQ out.
 - **Import** of an existing ODR-DabMux setup.
 
-Beside it, in `odr-dabmux/`: **ODR-DabMux with multiplex reconfiguration without a restart**, for
-those who keep running ODR-DabMux (see [below](#odr-dabmux-with-reconfiguration)).
 
 ## One program in place of many
 
@@ -122,25 +122,38 @@ The config is one TOML file, edited in the web UI or by hand: [docs/CONFIG.md](d
 | Path | What |
 |---|---|
 | `crates/config` | the config (TOML), capacity units, validation, stations lowered to what runs |
-| `crates/audio`, `crates/fdk` | stream input, loudness, the AAC encoder |
+| `crates/audio`, `crates/fdk`, `crates/mp2` | stream input, loudness, the AAC and the MP2 encoder |
 | `crates/pad`, `crates/sls`, `crates/content` | radio text, slides, song titles, the programme guide, Journaline |
-| `crates/mux` | the multiplexer: FIC, sub-channels, EDI, ETI, ZeroMQ, fragments with Reed-Solomon |
+| `crates/mux` | DABforge's own multiplexer (`engine = "builtin"`): FIC, sub-channels, EDI, ETI, ZeroMQ, fragments with Reed-Solomon |
 | `crates/exchange` | stations to and from partners: STI-D over EDI, ZeroMQ, a service cut out of a mux |
 | `crates/monitor` | a mux decoded from its EDI: services, text, slides, levels |
 | `crates/bridge` | the bridge at a transmitter, also a program of its own |
-| `crates/odr` | import of ODR-DabMux setups |
+| `crates/odr` | the ODR-DabMux config of a mux, import of ODR-DabMux setups |
 | `crates/dabforge` | the program: runs it all, the web server |
 | `web/` | the web UI (React, TypeScript, Vite), built into the program |
 | `docker/` | build, runtime and bridge images |
 | `odr-dabmux/` | ODR-DabMux 5.5.1 with reconfiguration without a restart (GPL-3.0-or-later, its own program) |
 
-## ODR-DabMux with reconfiguration
+## The multiplexer: ODR-DabMux
 
-`odr-dabmux/` holds ODR-DabMux 5.5.1 with two additions: the multiplex moves to a changed
+The muxes are made by ODR-DabMux, the multiplexer of the Opendigitalradio project that runs many
+DAB muxes on air. DABforge runs one for every mux it runs: it writes its config from the mux, hands
+it the audio of its encoders and of the stations taken from partners (EDI, as ODR-AudioEnc `-e`
+sends it) and the data it makes (the programme guide, Journaline), reads its statistics and tells
+it over its remote control what changes while it runs: stations off the list and back,
+announcements, a changed config. Encoders of yours (ODR-AudioEnc over ZeroMQ or EDI) connect to it
+straight. It comes with the image and with `install.sh`; DABforge looks for it as `odr-dabmux`
+beside its own program, in /usr/local/bin or in /usr/bin, or at `$DABFORGE_ODR_DABMUX`.
+`engine = "builtin"` in a mux takes DABforge's own multiplexer for it instead; so does every mux
+when ODR-DabMux is not there.
+
+`odr-dabmux/` holds ODR-DabMux 5.5.1 with three additions: the multiplex moves to a changed
 configuration file while it runs (`set mux reconfigure 1` on the remote control, or `kill -HUP`),
-as EN 300 401 clause 6.5 describes it, and one service can be taken off the service list and put
-back (`set <service> active 0|1`) with its capacity kept. What it does, what receivers and
-modulators make of it: [odr-dabmux/doc/RECONFIGURATION.md](odr-dabmux/doc/RECONFIGURATION.md).
+as EN 300 401 clause 6.5 describes it; one service can be taken off the service list and put
+back (`set <service> active 0|1`) with its capacity kept; service linking, frequencies and the
+services of other ensembles (FIG 0/6, 0/21, 0/24) go every 4 s instead of every 2 minutes. What
+the reconfiguration does, what receivers and modulators make of it:
+[odr-dabmux/doc/RECONFIGURATION.md](odr-dabmux/doc/RECONFIGURATION.md).
 
 ```sh
 docker build -f docker/Dockerfile.odr-dabmux -t odr-dabmux odr-dabmux
@@ -148,7 +161,7 @@ docker run --rm --network host -v "$PWD/mux.conf:/mux.conf:ro" odr-dabmux /mux.c
 ```
 
 It is a program of its own with its own licence (GPL-3.0-or-later, `odr-dabmux/COPYING`);
-DABforge does not use it or link to it.
+DABforge runs it as a program beside it and does not link to it.
 
 ## Building
 

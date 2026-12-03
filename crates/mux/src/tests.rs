@@ -609,3 +609,41 @@ fn a_full_multiplex_still_sends_its_labels() {
         assert!(seen.contains(k), "FIG {k} missing: {seen:?}");
     }
 }
+
+#[test]
+fn a_sub_channel_that_only_moves_keeps_its_input() {
+    // the room is in pieces: a bigger sub-channel comes and every one moves to a new place; the
+    // ones that did not change get no new input and must go on with the one they had
+    let sub = |id: &str, n: u8, bitrate: u32| -> dabforge_config::Subchannel {
+        toml::from_str(&THREE.replace("three", id).replace("subch_id = 3", &format!("subch_id = {n}")).replace("bitrate = 96", &format!("bitrate = {bitrate}"))).unwrap()
+    };
+    let mut m = Config::from_toml(CFG).unwrap().muxes.remove(0);
+    m.services.clear();
+    m.linkage_sets.clear();
+    m.subchannels = (0..6).map(|n| sub(&format!("s{n}"), n, 192)).collect();
+    let mut mux = Multiplexer::new(&m).unwrap();
+    for n in 0..6 {
+        mux.set_input(&format!("s{n}"), Box::new(Counter(n * 10_000)));
+    }
+    for _ in 0..5 {
+        let frame = mux.frame;
+        mux.next_frame(1_764_400_000_000 + frame * 24);
+    }
+    let mut two = m.clone();
+    two.subchannels.retain(|s| s.id != "s1" && s.id != "s3");
+    two.subchannels.push(sub("big", 9, 384));
+    let change = mux.reconfigure(&two, vec![("big".into(), Box::new(Counter(90_000)))]).unwrap();
+    assert!(change.repacked);
+    while mux.reconfiguring() {
+        let frame = mux.frame;
+        mux.next_frame(1_764_400_000_000 + frame * 24);
+    }
+    for _ in 0..3 {
+        let frame = mux.frame;
+        let (_, streams) = mux.next_frame(1_764_400_000_000 + frame * 24);
+        for (id, base) in [(0u8, 0u32), (2, 20_000), (4, 40_000), (5, 50_000), (9, 90_000)] {
+            let s = streams.iter().find(|s| s.subch_id == id).unwrap_or_else(|| panic!("sub-channel {id} in the frame"));
+            assert!(count_of(s) >= base && count_of(s) < base + 10_000, "sub-channel {id} carries its own input after the move: {}", count_of(s));
+        }
+    }
+}

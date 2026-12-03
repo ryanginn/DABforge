@@ -898,7 +898,8 @@ export function MuxPage({ mi, tab, go, d }: { mi: number; tab: string; go: Go; d
   if (!m) return <Gone go={go} />
   const cur = MUX_TABS.some(([k]) => k === tab) ? tab : 'stations'
   const mon = d.monitors.find((x) => x.configMux === m.id)
-  const held = d.muxes.find((x) => x.id === m.id)?.held
+  const running = d.muxes.find((x) => x.id === m.id)
+  const held = running?.held
   const stations = (m.service ?? []).filter((s: J) => s.station || s.take).length
   const used = mapOf(planOf(m, cfg)).reduce((n, s) => n + s.size, 0)
   const sections: Record<string, [string, string][]> = {
@@ -936,7 +937,9 @@ export function MuxPage({ mi, tab, go, d }: { mi: number; tab: string; go: Go; d
             )}
             {m.channel && <span className="pill off plain">{m.channel}</span>}
             <span className="pill off plain mono">EId {hexText(m.eid)}</span>
-            <span className="pill off plain">{m.active ? 'runs here' : 'watched only'}</span>
+            <span className="pill off plain" title={running?.engine === 'odr' ? 'ODR-DabMux makes the multiplex; DABforge runs it and feeds it' : undefined}>
+              {!m.active ? 'watched only' : running?.engine === 'odr' ? 'runs here, ODR-DabMux' : running?.engine === 'builtin' ? 'runs here, own mux' : 'runs here'}
+            </span>
           </>
         }
         sub={`${stations} station${stations === 1 ? '' : 's'}, ${used} of ${CUS} CU`}

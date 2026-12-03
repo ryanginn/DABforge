@@ -85,6 +85,7 @@ if [ "$ACTION" != install ]; then
         say "DABforge is gone, with its config."
     else
         rm -f "$DIR/$WHAT" "$DIR/$WHAT.old"
+        [ "$WHAT" != dabforge ] || rm -f "$DIR/odr-dabmux" "$DIR/odr-dabmux.old"
         say "$WHAT is removed. The config stays in $DATA (--purge removes it too)."
     fi
     exit 0
@@ -157,6 +158,37 @@ install -m 0755 "$TMP/program" "$DIR/$WHAT.new"
 mv -f "$DIR/$WHAT.new" "$DIR/$WHAT"
 chown -h $SVC:$SVC "$DIR" "$DIR/$WHAT" "$DATA"
 chmod 0750 "$DATA"
+
+if [ "$WHAT" = dabforge ]; then
+    # ODR-DabMux, the multiplexer DABforge runs its muxes with: a program of its own beside it,
+    # with two libraries of the system. Without it DABforge's own multiplexer runs the muxes.
+    entry=$(printf '%s' "$flat" | sed -n "s/.*\"odr-dabmux-linux-$ARCH\"[[:space:]]*:[[:space:]]*{\([^}]*\)}.*/\1/p")
+    OURL=$(printf '%s' "$entry" | sed -n 's/.*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    OSHA=$(printf '%s' "$entry" | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1/p')
+    if [ -n "$OURL" ] && [ -n "$OSHA" ]; then
+        case "$OURL" in https://github.com/$REPO/*) ;; *) die "unexpected address of ODR-DabMux: $OURL" ;; esac
+        step "ODR-DabMux"
+        if have apt-get; then
+            apt-get update -qq >/dev/null 2>&1 || true
+            apt-get install -y -qq libzmq5 >/dev/null 2>&1 || warn "libzmq5 could not be installed"
+            apt-get install -y -qq libcurl4t64 >/dev/null 2>&1 || apt-get install -y -qq libcurl4 >/dev/null 2>&1 || warn "libcurl4 could not be installed"
+        else
+            warn "no apt-get here: install libzmq5 and libcurl4 for ODR-DabMux yourself"
+        fi
+        fetch "$OURL" "$TMP/odr.gz" || die "cannot download $OURL"
+        [ "$(sha256sum "$TMP/odr.gz" | cut -d' ' -f1)" = "$OSHA" ] || die "the checksum of ODR-DabMux does not match: nothing more installed"
+        gzip -dc "$TMP/odr.gz" > "$TMP/odr" || die "the download of ODR-DabMux does not unpack"
+        rm -f "$DIR/odr-dabmux.new"
+        install -m 0755 "$TMP/odr" "$DIR/odr-dabmux.new"
+        mv -f "$DIR/odr-dabmux.new" "$DIR/odr-dabmux"
+        chown -h $SVC:$SVC "$DIR/odr-dabmux"
+        if "$DIR/odr-dabmux" --version >/dev/null 2>&1; then
+            say "ODR-DabMux $("$DIR/odr-dabmux" --version 2>/dev/null) makes the muxes"
+        else
+            warn "ODR-DabMux does not start here (a library missing?): DABforge's own multiplexer makes the muxes"
+        fi
+    fi
+fi
 
 if [ "$WHAT" = dabforge ]; then
     FIRST=

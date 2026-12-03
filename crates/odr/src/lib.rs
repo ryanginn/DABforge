@@ -2,6 +2,7 @@
 //! file that runs odr-audioenc / odr-padenc and the slideshow helpers next to it.
 
 pub mod compose;
+pub mod export;
 #[cfg(feature = "house")]
 // the file is kept outside the repository: the formatter must not look for it
 #[rustfmt::skip]

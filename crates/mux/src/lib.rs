@@ -278,11 +278,12 @@ impl Multiplexer {
         let Some(mut p) = self.pending.take() else { return };
         // id, the input that goes on, what it counted so far
         type Kept = (String, Option<Box<dyn SubInput>>, SubStats);
+        // every input goes on, also of a sub-channel that only moves to another place (the room
+        // was packed anew): it left the frames before the change, its input did not end; one
+        // that changed gets the new input it came with, one that ended is dropped below
         let mut old_inputs: Vec<Kept> = Vec::new();
         for (i, s) in self.plan.subs.iter().enumerate() {
-            if !p.leaving[i] {
-                old_inputs.push((s.id.clone(), self.inputs[i].take(), self.stats[i].clone()));
-            }
+            old_inputs.push((s.id.clone(), self.inputs[i].take(), self.stats[i].clone()));
         }
         let mut inputs = Vec::with_capacity(p.plan.subs.len());
         let mut stats = Vec::with_capacity(p.plan.subs.len());

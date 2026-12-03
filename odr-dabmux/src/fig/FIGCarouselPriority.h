@@ -71,6 +71,7 @@ inline int rate_increment_ms(FIG_rate rate)
         case FIG_rate::C:         return 24000;     // Once every 10 seconds
         case FIG_rate::D:         return 30000;     // Less than once every 10 seconds
         case FIG_rate::E:         return 120000;    // All in two minutes
+        case FIG_rate::L4S:       return 3984;      // Every ~4 s
     }
     return 960; // Default to rate B if unknown
 }

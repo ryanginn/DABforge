@@ -350,7 +350,13 @@ pub fn zmq_connect(to: &str, mp2: bool, feed: &Feed, state: SharedState, stop: A
                 }
             }
             let n = (chunk.data.len() / chunk.frame_len.max(1)) as u64;
-            let sent = conn.as_mut().map(|s| s.write_all(&zmtp_message(&zmq_audio(&chunk.data, chunk.levels, mp2))));
+            // DAB+: one superframe a message; MP2: one frame a message, as ODR-DabMux takes it
+            let messages: Vec<u8> = if mp2 {
+                chunk.data.chunks(chunk.frame_len.max(1)).flat_map(|f| zmtp_message(&zmq_audio(f, chunk.levels, true))).collect()
+            } else {
+                zmtp_message(&zmq_audio(&chunk.data, chunk.levels, false))
+            };
+            let sent = conn.as_mut().map(|s| s.write_all(&messages));
             let mut st = state.lock();
             match sent {
                 Some(Ok(())) => {

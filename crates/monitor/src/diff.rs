@@ -31,7 +31,9 @@ pub fn diff(cfg: &Mux, live: &LiveMux) -> Vec<String> {
             out.push(format!("{}: {} kbps on air, {} kbps in the config", s.label, l.bitrate, sub.bitrate));
         }
         let want = sub.protection.to_string();
-        if !l.protection.is_empty() && !l.protection.contains(&want) {
+        // the receiver writes "EEP 3-A" and "UEP 3", the config "3-A" and "UEP-3"
+        let bare = |p: &str| p.to_ascii_uppercase().replace(['-', ' '], "");
+        if !l.protection.is_empty() && !bare(&l.protection).contains(&bare(&want)) {
             out.push(format!("{}: protection {} on air, {} in the config", s.label, l.protection, want));
         }
     }

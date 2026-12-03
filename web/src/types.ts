@@ -127,6 +127,8 @@ export interface MuxStats {
   held?: { since: number; sources: string[]; startAfterS: number }
   /** announcements on air now: one type of one cluster each */
   announcing?: { cluster: number; type: string; service: string; leftS: number }[]
+  /** what makes the multiplex: "odr" (ODR-DabMux) or "builtin" */
+  engine?: string
 }
 
 export interface InputView {

@@ -57,6 +57,7 @@ static int rate_increment_ms(FIG_rate rate)
         case FIG_rate::C:         return 24000;
         case FIG_rate::D:         return 30000;
         case FIG_rate::E:         return 120000;
+        case FIG_rate::L4S:       return 3984;
     }
     throw std::logic_error("Invalid FIG_rate");
 }

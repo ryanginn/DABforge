@@ -26,6 +26,7 @@ parking_lot.workspace = true
 dabforge-mux.workspace = true
 dabforge-audio.workspace = true
 dabforge-fdk.workspace = true
+dabforge-mp2.workspace = true
 dabforge-exchange.workspace = true
 dabforge-bridge.workspace = true
 magicdab-dab.workspace = true
@@ -39,6 +40,9 @@ ring = "0.17"
 flate2 = "1"
 tokio-tungstenite = { version = "0.29", features = ["connect"] }
 futures-util = "0.3"
+# the remote control and the statistics of ODR-DabMux (ZeroMQ request / reply)
+zeromq = "0.4"
+bytes = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [features]

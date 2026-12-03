@@ -432,6 +432,10 @@ pub struct Mux {
     /// once there is sound: {sources, when, stop_after_s, start_after_s}.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub silence_guard: Option<SilenceGuard>,
+    /// What makes the multiplex: "odr" (ODR-DabMux, run and fed by DABforge; the default when the
+    /// odr-dabmux program is there) or "builtin" (DABforge's own multiplexer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

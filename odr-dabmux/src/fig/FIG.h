@@ -138,6 +138,7 @@ enum class FIG_rate {
     C,   // once every 10 seconds
     D,   // less than once every 10 seconds
     E,   // all in two minutes
+    L4S, // every ~4 s: service linking and frequencies, as large broadcasters send them
 };
 
 /* The fill function of each FIG shall return a status telling

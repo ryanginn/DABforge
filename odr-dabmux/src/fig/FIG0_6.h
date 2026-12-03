@@ -51,7 +51,8 @@ class FIG0_6 : public IFIG
     public:
         FIG0_6(FIGRuntimeInformation* rti);
         virtual FillStatus fill(uint8_t *buf, size_t max_size);
-        virtual FIG_rate repetition_rate() const { return FIG_rate::E; }
+        // every ~4 s instead of rate E (2 min): a receiver that tunes in links FM and DAB at once
+        virtual FIG_rate repetition_rate() const { return FIG_rate::L4S; }
 
         virtual int figtype() const { return 0; }
         virtual int figextension() const { return 6; }

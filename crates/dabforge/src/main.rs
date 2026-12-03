@@ -146,6 +146,11 @@ enum Cmd {
 }
 
 fn main() -> ExitCode {
+    // an MP2 encoder: a process of its own for each (see dabforge_mp2)
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("mp2-encode") {
+        return ExitCode::from(dabforge_mp2::child_main(&args[2..]).clamp(0, 255) as u8);
+    }
     match run(Cli::parse()) {
         Ok(code) => code,
         Err(e) => {

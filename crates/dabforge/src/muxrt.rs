@@ -16,6 +16,9 @@ use serde::Serialize;
 
 use crate::runtime::{retry_bind, Later, Wiring};
 
+#[path = "odrmux.rs"]
+mod odr;
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubView {
@@ -77,6 +80,8 @@ pub struct MuxStats {
     pub held: Option<Held>,
     /// announcements on air now
     pub announcing: Vec<Announcing>,
+    /// what makes the multiplex: "odr" (ODR-DabMux) or "builtin"
+    pub engine: &'static str,
 }
 
 /// One type of announcement on air.
@@ -112,6 +117,8 @@ struct SubRt {
     queue: Option<SharedQueue>,
     /// ends what belongs to it alone (a listener, the thread that makes its data)
     stop: Arc<AtomicBool>,
+    /// the packets of the data it makes (the programme guide, Journaline), as they are now
+    packets: Option<Arc<Mutex<Vec<u8>>>>,
 }
 
 #[derive(Clone)]
@@ -144,6 +151,8 @@ pub struct MuxRt {
     /// seconds until the change that receivers are being told about applies (0: none)
     change_s: Arc<std::sync::atomic::AtomicU32>,
     stop: Arc<AtomicBool>,
+    /// ODR-DabMux makes the multiplex (else DABforge's own, in the thread above)
+    odr: Option<Arc<odr::OdrRt>>,
 }
 
 /// A config for the mux thread to move to.
@@ -228,7 +237,7 @@ fn make_input(mux: &str, s: &Subchannel, w: &mut Wiring) -> (Box<dyn SubInput>, 
     let group = group_of(s.kind);
     let stop = Arc::new(AtomicBool::new(false));
     let name = format!("{mux}/{}", s.id);
-    let queued = |q: SharedQueue, stop: Arc<AtomicBool>| -> (Box<dyn SubInput>, SubRt) { (Box::new(QueueInput(q.clone())), SubRt { cfg: s.clone(), queue: Some(q), stop }) };
+    let queued = |q: SharedQueue, stop: Arc<AtomicBool>| -> (Box<dyn SubInput>, SubRt) { (Box::new(QueueInput(q.clone())), SubRt { cfg: s.clone(), queue: Some(q), stop, packets: None }) };
     match &s.input {
         Input::Zmq { uri, buffer, prebuffer } => {
             let q = input::queue_of(buffer.unwrap_or(42) as usize, prebuffer.unwrap_or(21) as usize, group);
@@ -319,7 +328,7 @@ fn make_input(mux: &str, s: &Subchannel, w: &mut Wiring) -> (Box<dyn SubInput>, 
                 w.problem(format!("{name}: {e}"));
             }
             let enhanced = s.kind == SubchannelKind::EnhancedPacket;
-            (Box::new(PacketFileInput::from_source(dabforge_mux::packet::PacketSource::Shared(buf), enhanced)), SubRt { cfg: s.clone(), queue: None, stop })
+            (Box::new(PacketFileInput::from_source(dabforge_mux::packet::PacketSource::Shared(buf.clone()), enhanced)), SubRt { cfg: s.clone(), queue: None, stop, packets: Some(buf) })
         }
         Input::Journaline { title, feeds, refresh_s, address, packet_len } => {
             let buf: Arc<Mutex<Vec<u8>>> = Arc::default();
@@ -351,7 +360,7 @@ fn make_input(mux: &str, s: &Subchannel, w: &mut Wiring) -> (Box<dyn SubInput>, 
                 w.problem(format!("{name}: {e}"));
             }
             let enhanced = s.kind == SubchannelKind::EnhancedPacket;
-            (Box::new(PacketFileInput::from_source(dabforge_mux::packet::PacketSource::Shared(buf), enhanced)), SubRt { cfg: s.clone(), queue: None, stop })
+            (Box::new(PacketFileInput::from_source(dabforge_mux::packet::PacketSource::Shared(buf.clone()), enhanced)), SubRt { cfg: s.clone(), queue: None, stop, packets: Some(buf) })
         }
         Input::File { path, .. } => {
             let input: Box<dyn SubInput> = match s.kind {
@@ -359,7 +368,7 @@ fn make_input(mux: &str, s: &Subchannel, w: &mut Wiring) -> (Box<dyn SubInput>, 
                 SubchannelKind::EnhancedPacket => Box::new(PacketFileInput::new(path, true)),
                 _ => Box::new(FileInput::new(path)),
             };
-            (input, SubRt { cfg: s.clone(), queue: None, stop })
+            (input, SubRt { cfg: s.clone(), queue: None, stop, packets: None })
         }
     }
 }
@@ -408,8 +417,16 @@ fn keep(sub: &SubRt, w: &mut Wiring) {
     }
 }
 
-/// Starts a mux.
+/// Starts a mux: under ODR-DabMux when that is what it asks for (see `odr::wanted`), else with
+/// DABforge's own multiplexer.
 pub fn start(m: &Mux, w: &mut Wiring) -> anyhow::Result<MuxRt> {
+    if let Some(program) = odr::wanted(m) {
+        return odr::start(m, &program, w);
+    }
+    start_builtin(m, w)
+}
+
+fn start_builtin(m: &Mux, w: &mut Wiring) -> anyhow::Result<MuxRt> {
     let mut mux = Multiplexer::new(m).map_err(anyhow::Error::msg)?;
     let mut subs = Vec::new();
     for s in &m.subchannels {
@@ -425,7 +442,7 @@ pub fn start(m: &Mux, w: &mut Wiring) -> anyhow::Result<MuxRt> {
         }
     }
     let outs = Arc::new(Mutex::new(outs));
-    let stats = Arc::new(Mutex::new(MuxStats { id: m.id.clone(), ..Default::default() }));
+    let stats = Arc::new(Mutex::new(MuxStats { id: m.id.clone(), engine: "builtin", ..Default::default() }));
     let announcements = mux.announcements.clone();
     let muted = Arc::new(AtomicBool::new(false));
     let hidden = mux.hidden.clone();
@@ -552,6 +569,7 @@ pub fn start(m: &Mux, w: &mut Wiring) -> anyhow::Result<MuxRt> {
         orders,
         change_s,
         stop,
+        odr: None,
     })
 }
 
@@ -573,6 +591,9 @@ impl MuxRt {
             s.stop.store(true, Ordering::Relaxed);
         }
         self.outs.lock().clear();
+        if let Some(o) = &self.odr {
+            o.end();
+        }
     }
 
     /// The config it runs.
@@ -588,6 +609,21 @@ impl MuxRt {
     /// Moves the running mux to the config `m`. What is no longer needed ends `later` (when the
     /// receivers have followed); the lines say what happens on air.
     pub fn change(&self, m: &Mux, w: &mut Wiring, later: &mut Later, lines: &mut Vec<String>) -> MuxRt {
+        if let Some(o) = &self.odr {
+            return odr::change(self, o, m, w, later, lines);
+        }
+        if odr::wanted(m).is_some() {
+            // ODR-DabMux makes it from now on
+            self.stop();
+            lines.push(format!("{}: made by ODR-DabMux now (a gap of about a second on every station)", m.label));
+            return match start(m, w) {
+                Ok(n) => n,
+                Err(e) => {
+                    w.problem(format!("mux {}: {e}", m.id));
+                    self.clone()
+                }
+            };
+        }
         let mut next = self.clone();
         if *m == self.cfg {
             for s in &self.subs {

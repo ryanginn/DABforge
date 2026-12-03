@@ -47,6 +47,12 @@ pub fn queue_of(max: usize, prebuffer: usize, group: usize) -> SharedQueue {
 }
 
 impl Queue {
+    /// Every frame waiting, taken out: for whoever hands them on as they come (to ODR-DabMux).
+    pub fn take_all(&mut self) -> Vec<Vec<u8>> {
+        self.unread = false;
+        self.frames.drain(..).collect()
+    }
+
     pub fn push(&mut self, f: Vec<u8>) {
         self.received += 1;
         let now = std::time::Instant::now();

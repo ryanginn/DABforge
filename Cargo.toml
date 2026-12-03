@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/config", "crates/odr", "crates/monitor", "crates/pad", "crates/sls", "crates/content", "crates/mux", "crates/fdk", "crates/audio", "crates/exchange", "crates/bridge", "crates/dabforge"]
+members = ["crates/config", "crates/odr", "crates/monitor", "crates/pad", "crates/sls", "crates/content", "crates/mux", "crates/fdk", "crates/mp2", "crates/audio", "crates/exchange", "crates/bridge", "crates/dabforge"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 rust-version = "1.85"
@@ -32,6 +32,7 @@ dabforge-config = { path = "crates/config" }
 dabforge-content = { path = "crates/content" }
 dabforge-exchange = { path = "crates/exchange" }
 dabforge-fdk = { path = "crates/fdk" }
+dabforge-mp2 = { path = "crates/mp2" }
 dabforge-monitor = { path = "crates/monitor" }
 dabforge-mux = { path = "crates/mux" }
 dabforge-odr = { path = "crates/odr" }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use dabforge_audio::{Playout, SharedRing};
 use dabforge_config::{Codec, Config, NowPlaying};
-use dabforge_fdk::{Encoder, Profile, Settings};
+use dabforge_fdk::{Profile, Settings};
 use parking_lot::Mutex;
 use serde::Serialize;
 
@@ -97,6 +97,49 @@ struct OutKey {
     pad: usize,
 }
 
+/// An encoder of DAB+ (fdk-aac, superframes of 120 ms) or of DAB (MP2, frames of 24 ms; five of
+/// them are given out at once, as the DAB+ one does, so that both go the same way).
+enum Encoder {
+    Aac(dabforge_fdk::Encoder),
+    Mp2 {
+        enc: dabforge_mp2::Encoder,
+        /// what came out and is not given out yet
+        pending: Vec<u8>,
+    },
+}
+
+impl Encoder {
+    /// Samples (stereo, interleaved) it takes at a time.
+    fn per_call(&self) -> usize {
+        match self {
+            Self::Aac(e) => e.frame_length * e.channels,
+            Self::Mp2 { .. } => dabforge_mp2::FRAME_SAMPLES * 2,
+        }
+    }
+
+    fn frame_bytes(&self) -> usize {
+        match self {
+            Self::Aac(e) => e.frame_bytes(),
+            Self::Mp2 { enc, .. } => enc.frame_bytes(),
+        }
+    }
+
+    /// Sound and its PAD in; out, now and then, five frames of the sub-channel.
+    fn encode(&mut self, pcm: &[i16], pad: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        match self {
+            Self::Aac(e) => e.encode(pcm, pad),
+            Self::Mp2 { enc, pending } => {
+                pending.extend(enc.encode(pcm, pad)?);
+                // the library gives its frames out in lumps: all that is there goes, five at a
+                // time, or the frames fall behind the clock for good
+                let five = 5 * enc.frame_bytes();
+                let whole = pending.len() / five * five;
+                Ok((whole > 0).then(|| pending.drain(..whole).collect()))
+            }
+        }
+    }
+}
+
 struct EncOut {
     uid: u64,
     id: String,
@@ -127,8 +170,16 @@ fn make(src: &str, o: &dabforge_config::EncoderOutput, fanouts: &HashMap<String,
         Codec::HeAacV2 => Profile::HeAacV2,
         _ => Profile::for_bitrate(o.bitrate, 2),
     };
-    let enc = Encoder::new(&Settings { bitrate_kbps: o.bitrate, sample_rate: 48_000, channels: 2, profile, afterburner: true, bandwidth: o.bandwidth_hz })
-        .map_err(|e| format!("source {src} output {}: {e}", o.id))?;
+    let enc = if o.codec == Codec::Mp2 {
+        let program = std::env::current_exe().map_err(|e| format!("source {src} output {}: {e}", o.id))?;
+        let pad_len = outputs.iter().find(|r| r.source == src && r.output == o.id).map_or(0, |_| usize::from(o.pad_len));
+        Encoder::Mp2 { enc: dabforge_mp2::Encoder::new(&program, o.bitrate, pad_len).map_err(|e| format!("source {src} output {}: {e}", o.id))?, pending: Vec::new() }
+    } else {
+        Encoder::Aac(
+            dabforge_fdk::Encoder::new(&Settings { bitrate_kbps: o.bitrate, sample_rate: 48_000, channels: 2, profile, afterburner: true, bandwidth: o.bandwidth_hz })
+                .map_err(|e| format!("source {src} output {}: {e}", o.id))?,
+        )
+    };
     let pad = outputs.iter().find(|r| r.source == src && r.output == o.id).map(|r| r.pad.clone());
     let uid = NEXT_UID.fetch_add(1, Ordering::Relaxed);
     let rt = OutRt { id: o.id.clone(), uid, made_of: key_of(src, o, outputs) };
@@ -167,17 +218,7 @@ pub fn start(
 ) -> Vec<SourceRt> {
     let mut out: Vec<SourceRt> = Vec::new();
     for src in &cfg.sources {
-        let wanted: Vec<&dabforge_config::EncoderOutput> = src
-            .outputs
-            .iter()
-            .filter(|o| fanouts.contains_key(&format!("{}/{}", src.id, o.id)))
-            .filter(|o| {
-                if o.codec == Codec::Mp2 {
-                    eprintln!("source {}: output {} is MP2, not encoded yet", src.id, o.id);
-                }
-                o.codec != Codec::Mp2
-            })
-            .collect();
+        let wanted: Vec<&dabforge_config::EncoderOutput> = src.outputs.iter().filter(|o| fanouts.contains_key(&format!("{}/{}", src.id, o.id))).collect();
         if wanted.is_empty() {
             continue;
         }
@@ -278,8 +319,9 @@ pub fn start(
                 }
                 for e in encs.iter_mut() {
                     let samples: Vec<i16> = if e.gain == 1.0 { pcm.clone() } else { pcm.iter().map(|&s| (f32::from(s) * e.gain).clamp(-32768.0, 32767.0) as i16).collect() };
-                    let per_call = e.enc.frame_length * e.enc.channels;
-                    let mut sf_out = None;
+                    let per_call = e.enc.per_call();
+                    // what came out in this round: a DAB+ superframe, or MP2 frames five at a time
+                    let mut sf_out: Option<Vec<u8>> = None;
                     for chunk in samples.chunks(per_call) {
                         let pad_bytes = match &e.pad {
                             Some(p) => {
@@ -291,7 +333,7 @@ pub fn start(
                             None => Vec::new(),
                         };
                         match e.enc.encode(chunk, &pad_bytes) {
-                            Ok(Some(sf)) => sf_out = Some(sf),
+                            Ok(Some(sf)) => sf_out.get_or_insert_with(Vec::new).extend(sf),
                             Ok(None) => {}
                             Err(err) => eprintln!("source {id} output {}: {err}", e.id),
                         }

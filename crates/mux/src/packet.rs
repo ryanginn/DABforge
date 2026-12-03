@@ -13,7 +13,8 @@ use dabforge_pad::crc::crc16;
 
 use crate::{rs, SubInput};
 
-const PADDING: [u8; 24] = {
+/// A padding packet (address 0, nothing in it).
+pub const PADDING: [u8; 24] = {
     let mut p = [0u8; 24];
     p[22] = 0x60;
     p[23] = 0x4B;

@@ -1,15 +1,29 @@
-# Runtime image: the binary built by CI (copied into the build context as docker/dabforge) and MagicDAB
-# for listening ([preview] in the config). MagicDAB is a fixed version, tested with this DABforge: a
-# newer one comes with a commit that changes the line below.
+# Runtime image: the binary built by CI (copied into the build context as docker/dabforge), MagicDAB
+# for listening ([preview] in the config) and ODR-DabMux, the multiplexer DABforge runs its muxes
+# with (built here from odr-dabmux/ of the repository, the build context "odr-src"):
+#   docker build --build-context odr-src=odr-dabmux -f docker/Dockerfile.runtime docker
+# MagicDAB is a fixed version, tested with this DABforge: a newer one comes with a commit that
+# changes the line below.
 ARG MAGICDAB=ghcr.io/techkrzysiek/magicdab:0.3.70
 FROM ${MAGICDAB} AS magicdab
 
+FROM debian:trixie-slim AS odr
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential automake autoconf libtool \
+    pkg-config libzmq3-dev libcurl4-openssl-dev libboost-dev python3 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY --from=odr-src . .
+RUN ./bootstrap.sh && ./configure --disable-output-raw && make -j"$(nproc)" && strip odr-dabmux
+
 FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libfaad2 libopus0 \
+# libzmq5, libcurl4t64: ODR-DabMux (cURL fetches the TAI bulletin when time stamps are on)
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libfaad2 libopus0 libzmq5 libcurl4t64 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=magicdab /usr/local/bin/magicdab /usr/local/bin/magicdab
 COPY --from=magicdab /usr/share/magicdab/web /usr/share/magicdab/web
 ENV MAGICDAB_WEB_ROOT=/usr/share/magicdab/web
+COPY --from=odr /src/odr-dabmux /usr/local/bin/odr-dabmux
+COPY --from=odr /src/COPYING /usr/share/doc/odr-dabmux/COPYING
 COPY dabforge /usr/local/bin/dabforge
 # the licence of the AAC encoder built into the program goes with it (third_party/fdk-aac-dab/NOTICE,
 # copied into the build context by CI)

@@ -225,6 +225,9 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
         }
     }
     for m in &cfg.muxes {
+        if let Some(e) = m.engine.as_deref().filter(|e| !matches!(*e, "odr" | "builtin")) {
+            c.error(&format!("mux {}", m.label), format!("engine '{e}': \"odr\" (ODR-DabMux) or \"builtin\""));
+        }
         for s in m.services.iter().filter(|s| s.station.is_some()) {
             let name = s.station.as_deref().unwrap_or_default();
             let place = format!("mux {} / station {name}", m.label);

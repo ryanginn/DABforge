@@ -156,7 +156,21 @@ fn install() -> Result<String, String> {
     let exe = own_file()?;
     let m = manifest()?;
     let version = m["version"].as_str().ok_or("the manifest names no version")?.to_string();
-    let entry = &m["files"][format!("dabforge-linux-{}", arch())];
+    let program = fetch_program(&m["files"][format!("dabforge-linux-{}", arch())])?;
+    // ODR-DabMux, the multiplexer of the muxes, beside the program when the release has it
+    let odr = match m["files"][format!("odr-dabmux-linux-{}", arch())]["url"].as_str() {
+        Some(_) => Some(fetch_program(&m["files"][format!("odr-dabmux-linux-{}", arch())])?),
+        None => None,
+    };
+    put_program(&exe, &program)?;
+    if let (Some(odr), Some(dir)) = (odr, exe.parent()) {
+        put_program(&dir.join("odr-dabmux"), &odr)?;
+    }
+    Ok(version)
+}
+
+/// A program of the manifest: downloaded, its checksum checked, unpacked.
+fn fetch_program(entry: &serde_json::Value) -> Result<Vec<u8>, String> {
     let (url, sha) = (entry["url"].as_str().ok_or("the release has no build for this machine")?, entry["sha256"].as_str().unwrap_or(""));
     if !url.starts_with(&format!("https://github.com/{REPO}/")) {
         return Err("the manifest points somewhere else than the releases".into());
@@ -171,16 +185,20 @@ fn install() -> Result<String, String> {
     if !program.starts_with(b"\x7fELF") {
         return Err("the download is not a program".into());
     }
-    let new = exe.with_extension("new");
-    std::fs::write(&new, &program).map_err(|e| e.to_string())?;
+    Ok(program)
+}
+
+/// Puts `program` in the place of `path`; the file that was there stays next to it as `.old`.
+fn put_program(path: &std::path::Path, program: &[u8]) -> Result<(), String> {
+    let new = path.with_extension("new");
+    std::fs::write(&new, program).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
-    let _ = std::fs::rename(&exe, exe.with_extension("old"));
-    std::fs::rename(&new, &exe).map_err(|e| e.to_string())?;
-    Ok(version)
+    let _ = std::fs::rename(path, path.with_extension("old"));
+    std::fs::rename(&new, path).map_err(|e| e.to_string())
 }
 
 /// Installs the latest version and starts it in place of this one (the muxes stop for the few

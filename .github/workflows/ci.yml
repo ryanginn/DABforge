@@ -134,6 +134,8 @@ jobs:
         with:
           context: docker
           file: docker/Dockerfile.runtime
+          # ODR-DabMux is built from its own folder of the repository
+          build-contexts: odr-src=odr-dabmux
           push: true
           tags: ${{ steps.tags.outputs.list }}
           cache-from: type=gha,scope=runtime-image

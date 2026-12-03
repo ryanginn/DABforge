@@ -66,6 +66,16 @@ jobs:
           done
           # the licence of the AAC encoder built into the program is published next to it (once)
           [ "${{ matrix.arch }}" != x86_64 ] || cp third_party/fdk-aac-dab/NOTICE out/NOTICE-fdk-aac.txt
+      - name: ODR-DabMux on Debian 12
+        # the multiplexer DABforge runs its muxes with (odr-dabmux/), a program of its own beside
+        # dabforge; it takes libzmq5 and libcurl4 from the system (install.sh installs them)
+        run: |
+          docker run --rm -v "$PWD/odr-dabmux":/src -w /src debian:bookworm sh -c '
+            apt-get update -qq &&
+            apt-get install -y -qq --no-install-recommends build-essential automake autoconf libtool pkg-config libzmq3-dev libcurl4-openssl-dev libboost-dev python3 >/dev/null &&
+            ./bootstrap.sh >/dev/null && ./configure --disable-output-raw >/dev/null && make -j"$(nproc)" >/dev/null && strip odr-dabmux && ./odr-dabmux --version &&
+            chown -R '"$(id -u):$(id -g)"' .'
+          gzip -9c odr-dabmux/odr-dabmux > "out/odr-dabmux-linux-${{ matrix.arch }}.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: programs-${{ matrix.arch }}

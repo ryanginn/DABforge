@@ -21,9 +21,17 @@ Library for Android: `third_party/fdk-aac-dab/NOTICE`. That licence is not the A
 DABforge permit the combination with it in `LICENSE-EXCEPTION.txt`. It grants no patent licence
 (its clause 3).
 
+## toolame-dab (`third_party/toolame-dab/`)
+
+The DAB (MPEG-1 Layer II, "MP2") encoder built into DABforge: libtoolame-dab of ODR-AudioEnc
+(github.com/Opendigitalradio/ODR-AudioEnc, `libtoolame-dab/`, commit 20d3b59), based on tooLAME,
+with the PAD and the ScF-CRC placed as DAB wants them. LGPL-2.1-or-later, see
+`third_party/toolame-dab/LGPL.txt`. It runs in a process of its own for each MP2 encoder
+(`dabforge mp2-encode`).
+
 ## ODR-DabMux (`odr-dabmux/`)
 
-A program of its own, kept next to DABforge and not part of it: ODR-DabMux 5.5.1 by the
+A program of its own that DABforge runs beside it (it makes the muxes) and does not link to: ODR-DabMux 5.5.1 by the
 Opendigitalradio project (and the Communications Research Centre Canada before it), with multiplex
 reconfiguration without a restart added. GPL-3.0-or-later, see `odr-dabmux/COPYING`,
 `odr-dabmux/LICENCE` and `odr-dabmux/AUTHORS`. Upstream: https://github.com/Opendigitalradio/ODR-DabMux
