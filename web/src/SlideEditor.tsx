@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { J } from './cfgkit'
 
 type Layer = { kind: string; [k: string]: unknown }
 interface Template {
@@ -26,6 +27,23 @@ const NEW: Record<string, Layer> = {
   gradient: { kind: 'gradient', top: '#1e5aa0', bottom: '#12141a' },
   backdrop: { kind: 'backdrop', blur: 16, brightness: 0.42 },
 }
+
+/** Where the slides of an output are written: its station (the usual form of the config), else the
+ *  encoder output itself (the detailed form). */
+function slsHolder(c: J, sel: OutputRef): J | null {
+  const st = (c.station ?? []).find((s: J) => s.id === sel.source)
+  if (st) return st
+  return (c.source ?? []).find((s: J) => s.id === sel.source)?.output?.find((o: J) => o.id === sel.output) ?? null
+}
+
+async function getJson(url: string) {
+  const r = await fetch(url)
+  if (r.status === 401) throw new Error('log in again')
+  if (!r.ok) throw new Error(`${url}: ${r.status}`)
+  return r.json()
+}
+
+const label = (o: OutputRef) => (o.output ? `${o.source}/${o.output}` : o.source)
 
 function describe(l: Layer) {
   if (l.kind === 'text') return `text: ${l.field === 'text' ? `"${l.text ?? ''}"` : l.field}`
@@ -59,14 +77,20 @@ export function SlideEditor() {
 
   useEffect(() => {
     ;(async () => {
-      const c = await (await fetch('./api/config')).json()
-      // outputs sending slides now first
-      const running: { source: string; output: string }[] = await (await fetch('./api/outputs')).json()
-      const list: OutputRef[] = running.map((o) => ({ source: o.source, output: o.output }))
-      for (const s of c.source ?? [])
-        for (const o of s.output ?? []) if (!list.some((x) => x.source === s.id && x.output === o.id)) list.push({ source: s.id, output: o.id })
-      setOutputs(list)
-      if (list.length) setSel(list[0])
+      try {
+        const c = await getJson('./api/config')
+        // outputs sending slides now first
+        const running: { source: string; output: string }[] = await getJson('./api/outputs')
+        const list: OutputRef[] = running.map((o) => ({ source: o.source, output: o.output }))
+        for (const s of c.source ?? [])
+          for (const o of s.output ?? []) if (!list.some((x) => x.source === s.id && x.output === o.id)) list.push({ source: s.id, output: o.id })
+        // stations not running: their slides are the station's, whichever output
+        for (const st of c.station ?? []) if (!list.some((x) => x.source === st.id)) list.push({ source: st.id, output: '' })
+        setOutputs(list)
+        if (list.length) setSel(list[0])
+      } catch (e) {
+        setMsg(`Not loaded: ${(e as Error).message}`)
+      }
     })()
   }, [])
 
@@ -74,15 +98,20 @@ export function SlideEditor() {
   useEffect(() => {
     if (!sel) return
     ;(async () => {
-      const c = await (await fetch('./api/config')).json()
-      const out = (c.source ?? []).find((s: { id: string }) => s.id === sel.source)?.output?.find((o: { id: string }) => o.id === sel.output)
-      const saved = notice ? out?.sls?.notice_template : out?.sls?.template
-      if (saved) setTpl(saved as Template)
-      else {
-        const style = notice ? 'notice' : (out?.sls?.style ?? '')
-        setTpl((await (await fetch(`./api/slide/starter/${style}`)).json()) as Template)
+      try {
+        const c = await getJson('./api/config')
+        const h = slsHolder(c, sel)
+        const saved = notice ? h?.sls?.notice_template : h?.sls?.template
+        if (saved) setTpl(saved as Template)
+        else {
+          // a station without a look of its own gets the starter of the default look
+          const style = notice ? 'notice' : h?.sls?.style || 'default'
+          setTpl((await getJson(`./api/slide/starter/${encodeURIComponent(style)}`)) as Template)
+        }
+        setCur(null)
+      } catch (e) {
+        setMsg(`Not loaded: ${(e as Error).message}`)
       }
-      setCur(null)
     })()
   }, [sel, notice])
 
@@ -151,24 +180,30 @@ export function SlideEditor() {
 
   const save = async () => {
     if (!sel || !tpl) return
-    const c = await (await fetch('./api/config')).json()
-    const out = c.source.find((s: { id: string }) => s.id === sel.source).output.find((o: { id: string }) => o.id === sel.output)
-    out.sls = out.sls ?? {}
-    out.sls[notice ? 'notice_template' : 'template'] = tpl
-    const r = await fetch('./api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
-    setMsg(r.ok ? 'Saved. It takes effect at the next start.' : 'Not saved: the config has errors (see Config).')
+    try {
+      const c = await getJson('./api/config')
+      const h = slsHolder(c, sel)
+      if (!h) return setMsg(`Not saved: ${label(sel)} is not in the config.`)
+      h.sls = h.sls ?? {}
+      h.sls[notice ? 'notice_template' : 'template'] = tpl
+      const r = await fetch('./api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
+      if (r.status === 401) throw new Error('log in again')
+      setMsg(r.ok ? 'Saved. It takes effect at the next start.' : 'Not saved: the config has errors (see Config).')
+    } catch (e) {
+      setMsg(`Not saved: ${(e as Error).message}`)
+    }
   }
 
-  if (!outputs.length) return <p className="hint">No encoder output with slides in the config.</p>
+  if (!outputs.length) return <p className="hint">{msg ?? 'No station with slides in the config.'}</p>
   const layer = cur !== null && tpl ? tpl.layer[cur] : null
 
   return (
     <section>
       <div className="page-head">
         <h1>Slide editor</h1>
-        <select value={sel ? `${sel.source}/${sel.output}` : ''} onChange={(e) => setSel(outputs.find((o) => `${o.source}/${o.output}` === e.target.value) ?? null)}>
+        <select value={sel ? label(sel) : ''} onChange={(e) => setSel(outputs.find((o) => label(o) === e.target.value) ?? null)}>
           {outputs.map((o) => (
-            <option key={`${o.source}/${o.output}`}>{`${o.source}/${o.output}`}</option>
+            <option key={label(o)}>{label(o)}</option>
           ))}
         </select>
         <div className="tabs">

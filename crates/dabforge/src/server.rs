@@ -1135,6 +1135,10 @@ fn mime(path: &str) -> &'static str {
 
 async fn assets(uri: Uri) -> Response {
     let mut path = uri.path().trim_start_matches('/').to_string();
+    // an address of the API that is not there: not the page, which the UI would take for an answer
+    if path.starts_with("api/") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if path.is_empty() || (!path.contains('.') && Assets::get(&path).is_none()) {
         path = "index.html".into();
     }
