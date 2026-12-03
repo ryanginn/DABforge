@@ -43,6 +43,8 @@ futures-util = "0.3"
 # the remote control and the statistics of ODR-DabMux (ZeroMQ request / reply)
 zeromq = "0.4"
 bytes = "1"
+# the screenshots of the browser that draws looks made of a web page
+base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [features]

@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <deque>
@@ -105,6 +106,12 @@ class Edi : public InputBase, public RemoteControllable {
 
         // State variable used in prebuffering-based buffer management
         bool m_is_prebuffering = true;
+
+        /* In prebuffering-based buffer management: the fewest frames the buffer held over the
+         * last frames read, and how many were read. A buffer that never runs down to near the
+         * prebuffering holds a delay that would never go: it is cut back to it. */
+        size_t m_min_fill = SIZE_MAX;
+        size_t m_reads_since_check = 0;
 
         // Display the 'size mismatch' warning only once
         bool m_size_mismatch_printed = false;

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/config", "crates/odr", "crates/monitor", "crates/pad", "crates/sls", "crates/content", "crates/mux", "crates/fdk", "crates/mp2", "crates/audio", "crates/exchange", "crates/bridge", "crates/dabforge"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 rust-version = "1.85"

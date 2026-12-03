@@ -42,6 +42,8 @@ station taken off the list), nothing changes in the frames.
 ## Web
 
 ```toml
+# looks_dir = "/data/looks"  # the folder of the looks made of a web page (docs/LOOKS.md);
+                             # default: "looks" beside the config file. Comes before [web].
 [web]
 listen = "127.0.0.1:9090"   # default; no logins configured = no login asked, keep it local then
 
@@ -111,7 +113,7 @@ silence_after_s = 60
 dl_plus = true               # tags artist and title; texts that are no song go out as "no item"
 
 [station.sls]
-style = "split"              # the look of the song slide
+style = "split"              # the look of the song slide, built in or a web page (docs/LOOKS.md)
 logo = "/data/one.png"       # a file that is not there is named by `dabforge check` and in the web UI
 silence_title = "A break in the programme"   # a slide of its own while the station is silent,
 silence_text = "We are back soon"            # in place of the song and the notices
@@ -290,7 +292,8 @@ station_text = "Station One"
 
 [source.output.sls]
 style = "split"              # the look: split | diagonal | caption | band | circle | triptych | type |
-                             # duotone | lower | frame | polaroid | nownext | recent | clock | mesh | logo
+                             # duotone | lower | frame | polaroid | nownext | recent | clock | mesh | logo,
+                             # or one made of a web page in the folder of looks (docs/LOOKS.md)
 accent2 = "#36c2a0"
 logo = "/assets/logo.png"
 logo_wide = "/assets/logo-wide.png"

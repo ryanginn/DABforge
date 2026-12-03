@@ -31,6 +31,10 @@ fn default_web_listen() -> String {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// The folder of the looks made of a web page (`<folder>/<look>/index.html`, see docs/LOOKS.md);
+    /// `looks` beside the config file when not set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looks_dir: Option<String>,
     #[serde(default)]
     pub web: Web,
     /// Stations: name, SId, sound, text and slides, whichever mux carries them.

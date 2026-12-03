@@ -26,6 +26,7 @@
 
 #include "input/Edi.h"
 
+#include <algorithm>
 #include <regex>
 #include <chrono>
 #include <stdexcept>
@@ -157,7 +158,18 @@ size_t Edi::readFrame(uint8_t *buffer, size_t size)
     if (m_is_prebuffering) {
         m_is_prebuffering = m_frames.size() < m_num_frames_prebuffering;
         if (not m_is_prebuffering) {
-            etiLog.level(info) << "EDI input " << m_name << " pre-buffering complete.";
+            /* What came while nothing was read (an input opened ahead of a reconfiguration, a
+             * burst after a gap) would delay this input for good, and the same stream in another
+             * multiplex would no longer be in step with it: down to the prebuffering, in whole
+             * superframes of five frames so that a DAB+ stream stays in step. */
+            size_t excess = m_frames.size() - m_num_frames_prebuffering;
+            excess -= excess % 5;
+            for (size_t i = 0; i < excess; i++) {
+                EdiDecoder::sti_frame_t discard;
+                m_frames.try_pop(discard);
+            }
+            etiLog.level(info) << "EDI input " << m_name << " pre-buffering complete" <<
+                (excess ? ", " + std::to_string(excess) + " frames that came early left out" : "") << ".";
         }
         memset(buffer, 0, size * sizeof(*buffer));
         m_stats.notifyUnderrun();
@@ -207,6 +219,8 @@ size_t Edi::readFrame(uint8_t *buffer, size_t size)
                  * to get down to the prebuffering size. We would like to have our buffer
                  * filled to the prebuffering length. */
                 size_t over_max = m_frames.size() - m_num_frames_prebuffering;
+                // whole superframes of five frames: a DAB+ stream stays in step
+                over_max -= over_max % 5;
 
                 while (over_max--) {
                     EdiDecoder::sti_frame_t discard;
@@ -220,6 +234,29 @@ size_t Edi::readFrame(uint8_t *buffer, size_t size)
                         sti.version_data.uptime_s);
             }
             m_stats.notifyPeakLevels(sti.audio_levels.left, sti.audio_levels.right);
+
+            /* Every 250 frames (6 s): a buffer that never ran down below the prebuffering holds
+             * what came early (frames waiting in the network while the input was not read, after
+             * a reconfiguration or a gap): a delay that would stay, and the same stream in another
+             * multiplex would not be in step with this one. Right after the prebuffering, with a
+             * superframe arriving every 120 ms, the buffer runs down to between 5 and 1 frames
+             * below the prebuffering: back to that, in whole superframes of five frames (a DAB+
+             * stream stays in step). */
+            m_min_fill = std::min(m_min_fill, m_frames.size());
+            if (++m_reads_since_check >= 250) {
+                if (m_min_fill != SIZE_MAX and m_min_fill >= m_num_frames_prebuffering) {
+                    size_t excess = m_min_fill + 5 - m_num_frames_prebuffering;
+                    excess -= excess % 5;
+                    for (size_t i = 0; i < excess; i++) {
+                        EdiDecoder::sti_frame_t discard;
+                        m_frames.try_pop(discard);
+                    }
+                    etiLog.level(info) << "EDI input " << m_name << " " << excess <<
+                        " frames left out: the buffer stays at the prebuffering";
+                }
+                m_reads_since_check = 0;
+                m_min_fill = SIZE_MAX;
+            }
 
             copy(sti.frame.cbegin(), sti.frame.cend(), buffer);
             m_size_mismatch_printed = false;
@@ -239,6 +276,8 @@ size_t Edi::readFrame(uint8_t *buffer, size_t size)
     else {
         memset(buffer, 0, size * sizeof(*buffer));
         m_is_prebuffering = true;
+        m_reads_since_check = 0;
+        m_min_fill = SIZE_MAX;
         etiLog.level(info) << "EDI input " << m_name << " re-enabling pre-buffering";
         m_size_mismatch_printed = false;
         m_stats.notifyUnderrun();

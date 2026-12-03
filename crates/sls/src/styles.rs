@@ -139,6 +139,11 @@ pub(crate) fn accent_fill(c: Color) -> Color {
 
 /// The notice slide in its look: the notice's own, else the station's, else the first.
 pub fn notice(st: &Style, assets: &Assets, n: &Notice) -> RgbImage {
+    // a look of the folder of looks that has notices of its own: the notice's look, else the station's
+    let page_look = n.look.as_deref().filter(|l| !l.is_empty()).or(Some(st.notice_look.as_str()).filter(|l| !l.is_empty())).unwrap_or(&st.kind);
+    if let Some(img) = crate::html::render(page_look, &crate::html::data("notice", st, assets, "", "", None, None, Some(n))) {
+        return img;
+    }
     #[cfg(feature = "house")]
     if n.look.is_none() && st.notice_look.is_empty() {
         if let Some(img) = crate::house::house_notice(st, assets, n) {
@@ -155,6 +160,10 @@ pub fn silence(st: &Style, assets: &Assets, title: &str, text: &str) -> RgbImage
 
 /// Now-playing slide in the look of the style; `artist` empty: a programme / jingle title alone.
 pub fn song_with(st: &Style, assets: &Assets, artist: &str, title: &str, cover: Option<&RgbImage>, extra: &Extra) -> RgbImage {
+    // a look of the folder of looks (a web page) before the built-in ones of the same name
+    if let Some(img) = crate::html::render(&st.kind, &crate::html::data("song", st, assets, artist, title, cover, Some(extra), None)) {
+        return img;
+    }
     #[cfg(feature = "house")]
     if let Some(img) = crate::house::song(st, assets, artist, title, cover) {
         return img;
@@ -171,6 +180,14 @@ pub fn song(st: &Style, assets: &Assets, artist: &str, title: &str, cover: Optio
 
 /// Station slide without a song (ads, talk, silence): the logo large and an optional line.
 pub fn station(st: &Style, assets: &Assets, line: &str, extra: &Extra) -> RgbImage {
+    // a look of the folder of looks: its station slide (the line as the title); a page without
+    // one draws it as a song with the line alone
+    if crate::html::page(&st.kind).is_some() {
+        if let Some(img) = crate::html::render(&st.kind, &crate::html::data("station", st, assets, "", line, None, Some(extra), None)) {
+            return img;
+        }
+        return song_with(st, assets, "", line, None, extra);
+    }
     #[cfg(feature = "house")]
     if let Some(img) = crate::house::station(st, assets, line) {
         return img;
@@ -183,11 +200,17 @@ pub fn station(st: &Style, assets: &Assets, line: &str, extra: &Extra) -> RgbIma
     song_with(&Style { kind: kind.into(), ..st.clone() }, assets, "", line, None, extra)
 }
 
-/// The looks there are: those of the operator's own stations first, in a build that has them.
-pub fn all_looks() -> Vec<(&'static str, &'static str, &'static str)> {
-    let mut v: Vec<(&str, &str, &str)> = Vec::new();
+/// The looks there are: those of the folder of looks (web pages) first, then those of the
+/// operator's own stations in a build that has them, then the built-in ones. (id, name, about)
+pub fn all_looks() -> Vec<(String, String, String)> {
+    let mut v: Vec<(String, String, String)> = crate::html::looks();
+    let mut add = |l: &(&str, &str, &str)| {
+        if !v.iter().any(|x| x.0 == l.0) {
+            v.push((l.0.to_string(), l.1.to_string(), l.2.to_string()));
+        }
+    };
     #[cfg(feature = "house")]
-    v.extend(crate::house::LOOKS);
-    v.extend(looks::LOOKS);
+    crate::house::LOOKS.iter().for_each(&mut add);
+    looks::LOOKS.iter().for_each(&mut add);
     v
 }

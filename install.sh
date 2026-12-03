@@ -280,6 +280,9 @@ if [ "$WHAT" = dabforge ]; then
     say ""
     say "Config:   $DATA/dabforge.toml (the web UI edits it)"
     say "Log:      journalctl -u dabforge -f"
+    if ! command -v chromium-headless-shell >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+        say "Looks:    slide looks made of a web page ($DATA/looks) need Chromium: apt install chromium-headless-shell"
+    fi
 else
     say "Status:   http://$ADDR:9101/"
     say "Settings: /etc/dabforge-bridge.env, then systemctl restart dabforge-bridge"

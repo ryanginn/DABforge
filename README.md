@@ -30,8 +30,9 @@ container, a web UI for everything, nothing else to install.
 
 - **Stations**: a stream (MP3, AAC or lossless FLAC; HLS works too, though it is not a good input
   for DAB), encoded for DAB+ (AAC) or DAB (MP2), with backup streams that take over when it fails, song titles from the stream or your playout, radio text with DL Plus, slides in sixteen
-  looks drawn with your logo and the cover of the song, notices in six looks, a slide for silence,
-  a logo for the programme guide.
+  looks drawn with your logo and the cover of the song, or in looks of your own made of a web page
+  ([docs/LOOKS.md](docs/LOOKS.md)), notices in six looks, a slide for silence, a logo for the
+  programme guide.
 - **Muxes**: made by ODR-DabMux (`odr-dabmux/`, see [below](#the-multiplexer-odr-dabmux)),
   which DABforge writes the config of, starts, feeds and steers; any number of them, a station on
   several with its own bitrate and protection, a capacity map,
@@ -111,7 +112,7 @@ dabforge check dabforge.toml     # validate a config, show the capacity used per
 dabforge import --mux-conf mux.conf --compose docker-compose.yml -o dabforge.toml
                                  # an ODR-DabMux config (with the compose file of its encoders)
 dabforge slide --style split --logo logo.png --cover cover.jpg -o slide.jpg
-                                 # one slide, to try looks
+                                 # one slide, to try looks (--looks DIR: those made of a web page)
 dabforge bridge --edi udp://:9000 --zmq 0.0.0.0:9100   # the bridge at a transmitter
 ```
 

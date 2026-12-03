@@ -1,6 +1,7 @@
 mod alerts;
 mod auth;
 mod bridge;
+mod browser;
 mod editing;
 mod encoders;
 mod events;
@@ -77,9 +78,25 @@ enum Cmd {
         /// channel name next to the wide logo
         #[arg(long)]
         tag: Option<String>,
-        /// notice lines "label|headline|line|BIG|footer" (with --style notice)
+        /// notice lines "label|headline|line|BIG|footer" (with --style notice, or "notice:<look>"
+        /// for the notice of a look made of a web page)
         #[arg(long)]
         notice: Option<String>,
+        /// a wordmark some looks put under the cover (PNG)
+        #[arg(long)]
+        wordmark: Option<PathBuf>,
+        /// the folder of the looks made of a web page (docs/LOOKS.md): --style takes them too
+        #[arg(long)]
+        looks: Option<PathBuf>,
+        /// the font of the name (a font of DABforge, e.g. "anton")
+        #[arg(long)]
+        font_artist: Option<String>,
+        /// the "now playing" label of the looks that have one
+        #[arg(long)]
+        now_label: Option<String>,
+        /// the station's slide without a song, --title as its line
+        #[arg(long)]
+        station: bool,
         #[arg(long, default_value_t = 50_000)]
         max_bytes: usize,
         #[arg(short, long)]
@@ -175,6 +192,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if report(&cfg) > 0 {
                 anyhow::bail!("the config has errors");
             }
+            // looks made of a web page: their folder, and the browser that draws them
+            let looks = cfg.looks_dir.as_deref().filter(|d| !d.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| config.parent().unwrap_or(Path::new(".")).join("looks"));
+            dabforge_sls::html::set_dir(looks.clone());
+            match browser::program() {
+                Some(p) => browser::install(p),
+                None if !dabforge_sls::html::looks().is_empty() => eprintln!("looks in {}: no Chromium here to draw them, the built-in looks draw their slides", looks.display()),
+                None => {}
+            }
             let cfg_update_check = cfg.web.update_check != Some(false);
             // stations become sources, encoder outputs, sub-channels and services
             let cfg = cfg.lowered();
@@ -204,18 +229,57 @@ fn run(cli: Cli) -> Result<ExitCode> {
             std::thread::sleep(std::time::Duration::from_millis(400));
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Slide { style, colours, accent, fonts, logo_at, icon, artist, title, cover, logo, logo_wide, accent2, tag, notice, max_bytes, output } => {
+        Cmd::Slide {
+            style,
+            colours,
+            accent,
+            fonts,
+            logo_at,
+            icon,
+            artist,
+            title,
+            cover,
+            logo,
+            logo_wide,
+            accent2,
+            tag,
+            notice,
+            wordmark,
+            looks,
+            font_artist,
+            now_label,
+            station,
+            max_bytes,
+            output,
+        } => {
+            if let Some(dir) = looks {
+                dabforge_sls::html::set_dir(dir);
+                if let Some(p) = browser::program() {
+                    browser::install(p);
+                }
+            }
             let rd = |p: &Option<PathBuf>| p.as_ref().map(|p| read_bytes(p)).transpose();
-            let assets = dabforge_sls::Assets { logo: rd(&logo)?.and_then(|b| dabforge_sls::load_rgb(&b)), logo_wide: rd(&logo_wide)?.and_then(|b| dabforge_sls::load_rgba(&b)), wordmark: None };
+            let assets = dabforge_sls::Assets {
+                logo: rd(&logo)?.and_then(|b| dabforge_sls::load_rgb(&b)),
+                logo_wide: rd(&logo_wide)?.and_then(|b| dabforge_sls::load_rgba(&b)),
+                wordmark: rd(&wordmark)?.and_then(|b| dabforge_sls::load_rgba(&b)),
+            };
+            // "notice:<look>": the notice slide of that look
+            let (style, notice_of) = match style.split_once(':') {
+                Some(("notice", look)) => ("notice".to_string(), Some(look.to_string())),
+                _ => (style, None),
+            };
             let cover = rd(&cover)?.and_then(|b| dabforge_sls::load_rgb(&b));
             let st = dabforge_sls::Style::of(&dabforge_config::Sls {
-                style: Some(style.clone()).filter(|s| s != "notice"),
+                style: notice_of.clone().or_else(|| Some(style.clone()).filter(|s| s != "notice")),
                 colours,
                 accent,
                 accent2,
                 fonts,
                 logo_at,
                 station_tag: tag,
+                font_artist,
+                now_label,
                 ..Default::default()
             });
             let img = if style == "notice" {
@@ -225,7 +289,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 // every look gets something to show: a next song, the same cover as the ones before
                 let extra =
                     dabforge_sls::Extra { next: Some(("Next Artist".into(), "The Song After".into())), recent: cover.iter().cloned().cycle().take(3).collect(), clock: None, station: String::new() };
-                dabforge_sls::song_with(&st, &assets, &artist, &title, cover.as_ref(), &extra)
+                if station {
+                    dabforge_sls::station(&st, &assets, &title, &extra)
+                } else {
+                    dabforge_sls::song_with(&st, &assets, &artist, &title, cover.as_ref(), &extra)
+                }
             };
             let jpeg = dabforge_sls::encode_jpeg(&img, max_bytes);
             std::fs::write(&output, &jpeg).with_context(|| format!("writing {}", output.display()))?;

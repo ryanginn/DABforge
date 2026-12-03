@@ -72,8 +72,15 @@ fn inside(kind: &str, x: f32, y: f32) -> bool {
 
 /// Draws the icon `kind` into the square at (x, y) of side `size`; false for a name not known.
 pub fn icon(img: &mut RgbImage, kind: &str, x: i32, y: i32, size: u32, color: Color) -> bool {
+    let Some(mask) = mask(kind, size) else { return false };
+    draw::fill_masked(img, color, &mask, x, y, 1.0);
+    true
+}
+
+/// The shape of the icon `kind` in a square of side `size` (255: inside); None for a name not known.
+pub fn mask(kind: &str, size: u32) -> Option<GrayImage> {
     if !ICONS.contains(&kind) || size == 0 {
-        return false;
+        return None;
     }
     let mut mask = GrayImage::new(size, size);
     let s = size as f32;
@@ -89,6 +96,5 @@ pub fn icon(img: &mut RgbImage, kind: &str, x: i32, y: i32, size: u32, color: Co
         }
         *p = Luma([(hit * 255 / 16) as u8]);
     }
-    draw::fill_masked(img, color, &mask, x, y, 1.0);
-    true
+    Some(mask)
 }

@@ -2,6 +2,7 @@
 //! byte limit (receivers take up to 50 kB; less PAD means a smaller limit so a slide goes out in time).
 
 pub mod draw;
+pub mod html;
 #[cfg(feature = "house")]
 // the file is kept outside the repository: the formatter must not look for it
 #[rustfmt::skip]

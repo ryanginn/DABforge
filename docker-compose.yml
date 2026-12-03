@@ -13,6 +13,9 @@ services:
     container_name: dabforge
     restart: unless-stopped
     network_mode: host
+    # the local time of the slides and of a mux with local_time_offset "auto"
+    environment:
+      TZ: Europe/Berlin
     volumes:
       - ./data:/data
     command: run /data/dabforge.toml

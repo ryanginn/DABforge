@@ -12,6 +12,8 @@ dabforge-config.workspace = true
 ab_glyph = "0.2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 jpeg-encoder = "0.6"
+# the data a look made of a web page is drawn from
+serde_json.workspace = true
 
 [features]
 # looks kept outside this repository (src/house.rs): an operator's own designs

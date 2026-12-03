@@ -10,7 +10,7 @@ use image::RgbImage;
 use crate::draw::Color;
 
 /// OFL fonts built in, used by name.
-const BUILTIN: [(&str, &[u8]); 10] = [
+pub(crate) const BUILTIN: [(&str, &[u8]); 10] = [
     ("montserrat-extrabold", include_bytes!("../fonts/Montserrat-ExtraBold.ttf")),
     ("montserrat-medium", include_bytes!("../fonts/Montserrat-Medium.ttf")),
     ("anton", include_bytes!("../fonts/Anton-Regular.ttf")),

@@ -425,10 +425,11 @@ dependencies = [
 
 [[package]]
 name = "dabforge"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "axum",
+ "base64",
  "bcrypt",
  "bytes",
  "clap",
@@ -465,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-audio"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "claxon",
  "ebur128",
@@ -476,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-bridge"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "dabforge-mux",
  "dabforge-pad",
@@ -488,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-config"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde",
  "toml",
@@ -496,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-content"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "dabforge-config",
  "dabforge-mux",
@@ -513,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-exchange"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "dabforge-config",
  "dabforge-pad",
@@ -524,14 +525,14 @@ dependencies = [
 
 [[package]]
 name = "dabforge-fdk"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "dabforge-monitor"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "crossbeam-channel",
  "dabforge-config",
@@ -543,14 +544,14 @@ dependencies = [
 
 [[package]]
 name = "dabforge-mp2"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "dabforge-mux"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "dabforge-config",
  "dabforge-pad",
@@ -564,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-odr"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "dabforge-config",
  "serde",
@@ -573,7 +574,7 @@ dependencies = [
 
 [[package]]
 name = "dabforge-pad"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "magicdab-dab",
  "parking_lot",
@@ -581,12 +582,13 @@ dependencies = [
 
 [[package]]
 name = "dabforge-sls"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ab_glyph",
  "dabforge-config",
  "image",
  "jpeg-encoder",
+ "serde_json",
 ]
 
 [[package]]
