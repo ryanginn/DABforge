@@ -86,6 +86,9 @@ impl Monitor {
 fn receiver() -> ReceiverHandle {
     let handle = ReceiverHandle::start();
     handle.set_eti_mode(true);
+    // taken when the queue starts anew: a receiver that got going before the line above waits
+    // for samples
+    handle.queue.reset();
     handle.send(RxCommand::BackgroundPad(true));
     handle.send(RxCommand::DataServices(true));
     handle

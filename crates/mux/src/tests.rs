@@ -96,13 +96,16 @@ ensembles = ["0x3002"]
 fn decode(m: &mut Multiplexer, frames: usize) -> Ensemble {
     let rx = ReceiverHandle::start();
     rx.set_eti_mode(true);
-    std::thread::sleep(Duration::from_millis(100));
+    // the receiver looks at the mode when its queue starts anew: one that started before the
+    // line above waits for samples and takes no frame
+    rx.queue.reset();
+    std::thread::sleep(Duration::from_millis(300));
     let mut last = None;
     let ms = 1_764_400_000_000u64;
     for i in 0..frames {
         let (fic, data) = m.next(ms + i as u64 * 24);
         let streams = m.plan.subs.iter().zip(data).map(|(s, d)| (s.subch_id, d)).collect();
-        rx.eti.send(EtiFrame { fic, streams }).unwrap();
+        rx.eti.send_timeout(EtiFrame { fic, streams }, Duration::from_secs(10)).expect("the receiver takes no frames");
         // the receiver sends its ensemble at most now and then: feed at a steady pace
         std::thread::sleep(Duration::from_millis(5));
         while let Ok(ev) = rx.events.try_recv() {
