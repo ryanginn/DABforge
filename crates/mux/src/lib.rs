@@ -155,12 +155,15 @@ struct Pending {
     /// sub-channels of the current plan that end
     leaving: Vec<bool>,
     tist: (bool, Option<i32>),
+    tai_utc: i32,
 }
 
 pub struct Multiplexer {
     pub plan: Plan,
     tist: Option<Tist>,
     tist_cfg: (bool, Option<i32>),
+    /// TAI - UTC in seconds, for the EDI seconds of the time stamps
+    tai_utc: i32,
     /// TIST of the frame made last: (UTCO, EDI seconds, TSTA)
     pub last_tist: Option<(u8, u32, u32)>,
     /// SIds taken off the service list now (switched off, or no audio)
@@ -193,6 +196,7 @@ impl Multiplexer {
         Ok(Self {
             tist: m.tist.then(|| Tist::start(m.tist_offset_ms.unwrap_or(0))),
             tist_cfg: (m.tist, m.tist_offset_ms),
+            tai_utc: m.tai_utc_s.unwrap_or(dabforge_config::TAI_UTC_S),
             last_tist: None,
             view: plan.clone(),
             view_of: Default::default(),
@@ -260,7 +264,8 @@ impl Multiplexer {
             flags = 1;
         }
         let hidden = self.hidden.lock().clone();
-        let mut p = Pending { view: view_of(&next, &hidden), plan: next, at: self.frame, flags, inputs, leaving, tist: (m.tist, m.tist_offset_ms) };
+        let mut p =
+            Pending { view: view_of(&next, &hidden), plan: next, at: self.frame, flags, inputs, leaving, tist: (m.tist, m.tist_offset_ms), tai_utc: m.tai_utc_s.unwrap_or(dabforge_config::TAI_UTC_S) };
         if flags == 0 {
             self.pending = Some(p);
             self.apply_pending();
@@ -309,6 +314,8 @@ impl Multiplexer {
             self.tist = p.tist.0.then(|| Tist::start(p.tist.1.unwrap_or(0)));
             self.tist_cfg = p.tist;
         }
+        // only the seconds sent change: the time line goes on
+        self.tai_utc = p.tai_utc;
         self.fic.clear();
     }
 
@@ -372,8 +379,9 @@ impl Multiplexer {
     }
 
     fn step_tist(&mut self) -> Option<(u8, u32, u32)> {
+        let tai_utc = self.tai_utc;
         let ts = self.tist.as_mut().map(|t| {
-            let v = t.value(37);
+            let v = t.value(tai_utc);
             t.step();
             v
         });

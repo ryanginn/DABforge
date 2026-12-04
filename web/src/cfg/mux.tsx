@@ -881,6 +881,11 @@ function MuxTab({ mi, m, go }: { mi: number; m: J; go: Go }) {
               <NumF p={[...p, 'tist_offset_ms']} unit="ms" ph="0" />
             </Row>
           )}
+          {m.tist && (
+            <Row label="TAI - UTC" hint="37 since 2017; after a leap second one more, taken at the next start of the mux">
+              <NumF p={[...p, 'tai_utc_s']} unit="s" ph="37" min={1} max={100} />
+            </Row>
+          )}
           <Row label="Management port" hint="the management port of an imported ODR-DabMux config: kept and checked against the other ports, nothing answers on it">
             <NumF p={[...p, 'management_port']} ph="off" min={1} max={65535} />
           </Row>

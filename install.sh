@@ -9,6 +9,9 @@
 #   ... | sudo sh -s -- --uninstall   remove the program and the service, keep the config
 #   ... | sudo sh -s -- --purge       remove everything, the config too
 #   ... | sudo sh -s -- --no-verify   install with an openssl too old to check the signature
+#   ... | sudo sh -s -- --clock       only keep the system clock in time (a host that runs the
+#                                     Docker image): chrony, and containers start once it is in time
+#   ... | sudo sh -s -- --check-clock only check the system clock: offset, sources, steps
 #
 # What it does: checks the system (64-bit Linux with systemd, a C library new enough),
 # downloads the release (the signature of its manifest and the checksum of the program
@@ -17,6 +20,14 @@
 # systemd service. The program says in its web UI when a newer version is out; it
 # installs one when you ask for it there (a restart interrupts the muxes for a few
 # seconds), or run this script again.
+#
+# The clock: a mux writes the time of every frame from the system clock (taken when it starts,
+# then counted on frame by frame), and the transmitters of a single-frequency network send each
+# frame at that time by their own GPS. The script keeps the clock with chrony alone (other time
+# services off), several sources, a step only in the first updates after chrony starts (at boot)
+# and only slewing after that, and starts DABforge once the clock is in time. NTP sources: the
+# distribution's pool, or yours in DABFORGE_NTP ("server a.example iburst; pool b.example iburst"
+# or just "a.example b.example").
 
 set -eu
 
@@ -49,7 +60,9 @@ while [ $# -gt 0 ]; do
         --purge) ACTION=purge ;;
         --no-verify) VERIFY=0 ;;
         --version) WANT=${2:-}; shift ;;
-        -h | --help) sed -n '2,19p' "$0" 2>/dev/null || true; exit 0 ;;
+        --clock) ACTION=clock ;;
+        --check-clock) ACTION=check-clock ;;
+        -h | --help) sed -n '2,31p' "$0" 2>/dev/null || true; exit 0 ;;
         *) die "unknown option $1" ;;
     esac
     shift
@@ -59,7 +72,254 @@ UNIT=$WHAT
 # ---------------------------------------------------------------- the system
 
 [ "$(uname -s)" = Linux ] || die "DABforge runs on Linux (this is $(uname -s)). Elsewhere: the Docker image."
-[ "$(id -u)" = 0 ] || die "run it as root: ... | sudo sh   (or su -c 'sh install.sh')"
+[ "$(id -u)" = 0 ] || [ "$ACTION" = check-clock ] || die "run it as root: ... | sudo sh   (or su -c 'sh install.sh')"
+
+# ---------------------------------------------------------------- the system clock
+
+# A container: its clock is the host's (setting it needs CAP_SYS_TIME, which containers do not
+# have, and would move the host's clock anyway).
+in_container() {
+    if have systemd-detect-virt && systemd-detect-virt --container --quiet 2>/dev/null; then return 0; fi
+    [ -f /.dockerenv ] || [ -f /run/.containerenv ] || grep -qa 'container=' /proc/1/environ 2>/dev/null
+}
+
+# This process may set the clock (CAP_SYS_TIME, bit 25 of the effective capabilities).
+can_set_time() {
+    caps=$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status 2>/dev/null)
+    [ -n "$caps" ] && [ $(((0x$caps >> 25) & 1)) = 1 ]
+}
+
+# The time services there may be: one runs (chrony), the others are off.
+TIME_UNITS="chrony chronyd systemd-timesyncd ntp ntpd ntpsec openntpd"
+
+chrony_unit() {
+    if systemctl cat chrony.service >/dev/null 2>&1; then echo chrony; else echo chronyd; fi
+}
+
+# Writes <file> with what comes on stdin, only when that differs from what is there: true when it
+# wrote.
+put_file() {
+    new=$(cat)
+    if [ -f "$1" ] && [ "$(cat "$1")" = "$new" ]; then return 1; fi
+    mkdir -p "$(dirname "$1")"
+    printf '%s\n' "$new" > "$1.new" && mv -f "$1.new" "$1"
+}
+
+# The sources asked for in DABFORGE_NTP, as chrony lines: "server a iburst; pool b iburst" as it
+# is, bare names as "server <name> iburst".
+ntp_lines() {
+    printf '%s\n' "$DABFORGE_NTP" | tr ';' '\n' | while read -r a b; do
+        [ -n "$a" ] || continue
+        case "$a" in
+            server | pool | peer) printf '%s %s\n' "$a" "$b" ;;
+            *) for x in $a $b; do printf 'server %s iburst\n' "$x"; done ;;
+        esac
+    done
+}
+
+clock_setup() {
+    step "The system clock"
+    if in_container || ! can_set_time; then
+        say "This is a container: its clock is the host's. Keep the host in time (this script with --clock there)."
+        return 0
+    fi
+    if ! have chronyd; then
+        if have apt-get; then
+            apt-get update -qq >/dev/null 2>&1 || true
+            apt-get install -y -qq chrony >/dev/null 2>&1 || warn "chrony could not be installed"
+        elif have dnf; then
+            dnf install -y -q chrony >/dev/null 2>&1 || warn "chrony could not be installed"
+        elif have zypper; then
+            zypper -q -n install chrony >/dev/null 2>&1 || warn "chrony could not be installed"
+        fi
+    fi
+    if ! have chronyd || ! have chronyc; then
+        warn "no chrony here: keep the clock in time yourself (one NTP service, after boot slewing only)"
+        return 0
+    fi
+    # one time service: two that both set the clock pull against each other
+    for u in $TIME_UNITS; do
+        case "$u" in chrony | chronyd) continue ;; esac
+        if systemctl is-active --quiet "$u" 2>/dev/null || systemctl is-enabled --quiet "$u" 2>/dev/null; then
+            systemctl disable --now "$u" >/dev/null 2>&1 && say "$u: off (chrony keeps the time now)"
+        fi
+    done
+    conf=
+    for c in /etc/chrony/chrony.conf /etc/chrony.conf; do
+        if [ -f "$c" ]; then
+            conf=$c
+            break
+        fi
+    done
+    if [ -z "$conf" ]; then
+        warn "no chrony.conf found: chrony left as it is"
+        return 0
+    fi
+    settings='# DABforge (install.sh). A mux writes the time of every frame from this clock: a step
+# only in the first three updates after chronyd starts (at boot), after that only slewing.
+makestep 1.0 3
+# the clock of the board follows, so that a reboot starts close to the time
+rtcsync'
+    if [ -n "${DABFORGE_NTP:-}" ]; then
+        sources=$(ntp_lines)
+    elif grep -qE '^[[:space:]]*(pool|server)[[:space:]]' "$conf"; then
+        sources=
+    else
+        sources='pool pool.ntp.org iburst maxsources 4'
+    fi
+    changed=0
+    confdir=$(sed -n 's/^[[:space:]]*confdir[[:space:]][[:space:]]*\([^[:space:]]*\).*/\1/p' "$conf" | head -n 1)
+    srcdir=$(sed -n 's/^[[:space:]]*sourcedir[[:space:]][[:space:]]*\(\/etc\/[^[:space:]]*\).*/\1/p' "$conf" | head -n 1)
+    if [ -n "$confdir" ]; then
+        if [ -n "$sources" ] && [ -z "$srcdir" ]; then
+            printf '%s\n%s\n' "$settings" "$sources" | put_file "$confdir/dabforge.conf" && changed=1
+        else
+            printf '%s\n' "$settings" | put_file "$confdir/dabforge.conf" && changed=1
+        fi
+        if [ -n "$srcdir" ]; then
+            if [ -n "$sources" ]; then
+                printf '%s\n' "$sources" | put_file "$srcdir/dabforge.sources" && changed=1
+            elif [ -f "$srcdir/dabforge.sources" ]; then
+                rm -f "$srcdir/dabforge.sources" && changed=1
+            fi
+        fi
+    else
+        # no confdir: a block of its own at the end of chrony.conf, replaced when run again
+        rest=$(sed '/^# >>> dabforge$/,/^# <<< dabforge$/d' "$conf")
+        printf '%s\n# >>> dabforge\n%s\n%s\n# <<< dabforge\n' "$rest" "$settings" "$sources" | put_file "$conf" && changed=1
+    fi
+    unit=$(chrony_unit)
+    systemctl enable "$unit" >/dev/null 2>&1 || true
+    if ! systemctl is-active --quiet "$unit"; then
+        systemctl start "$unit" && say "chrony started"
+    elif [ "$changed" = 1 ]; then
+        # not restarted: a restart would allow a step again (more than a second off) while a mux
+        # may be running. The sources are read anew without one; the rest applies at the next start.
+        chronyc reload sources >/dev/null 2>&1 || true
+        say "chrony: settings written; sources read anew, the rest applies when chronyd starts next (at boot)"
+    fi
+    # what starts the mux waits until the clock is within 10 ms (two minutes at most, then it
+    # starts anyway: a mux that does not start is worse than one a little off)
+    chronyc_path=$(command -v chronyc)
+    put_file /etc/systemd/system/dabforge-clock-wait.service <<EOF || true
+# DABforge (install.sh): time-sync.target is reached once the system clock is in time
+[Unit]
+Description=Wait until the system clock is in time (DABforge)
+After=$unit.service
+Wants=$unit.service
+Before=time-sync.target
+Wants=time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=$chronyc_path -n waitsync 120 0.01 0 1
+RemainAfterExit=yes
+TimeoutStartSec=150
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    # Docker runs the image: its containers start once the clock is in time too
+    if [ "$ACTION" = clock ] && systemctl cat docker.service >/dev/null 2>&1; then
+        put_file /etc/systemd/system/docker.service.d/10-dabforge-clock.conf <<EOF && say "Docker starts its containers once the clock is in time (at boot)"
+# DABforge (install.sh --clock): a mux in a container starts with the clock in time
+[Unit]
+After=time-sync.target
+Wants=time-sync.target
+EOF
+    fi
+    systemctl daemon-reload
+    systemctl enable dabforge-clock-wait.service >/dev/null 2>&1 || true
+}
+
+# The verdict on `chronyc -n tracking` (stdin), with the number of sources in use ($1): the leap
+# status normal, the offset and its RMS under 10 ms. Prints what it sees; false when not right.
+clock_verdict() {
+    # numbers with a decimal point whatever the locale (else 0.0031 is read as 0)
+    LC_ALL=C awk -v used="${1:-0}" '
+        /^Reference ID/ { ref = $0; sub(/^Reference ID *: */, "", ref) }
+        /^Leap status/ { leap = $0; sub(/^Leap status *: */, "", leap) }
+        /^System time/ { off = $4 + 0; dir = $6 }
+        /^RMS offset/ { rms = $4 + 0 }
+        END {
+            bad = 0
+            printf "sources:       %d in use, reference %s\n", used, ref
+            if (used < 1) { print "FAIL  no source is in use"; bad = 1 }
+            if (leap != "Normal") { printf "FAIL  leap status: %s (not synchronised)\n", leap; bad = 1 }
+            else print "synchronised:  yes"
+            printf "offset:        %.3f ms %s of NTP time, RMS %.3f ms\n", off * 1000, dir, rms * 1000
+            if (off >= 0.010 || rms >= 0.010) { print "FAIL  the offset or its RMS is 10 ms or more"; bad = 1 }
+            exit bad
+        }'
+}
+
+# Steps of the clock in `journalctl -o short-monotonic` lines of chronyd (stdin) later than two
+# minutes after it started ($1, microseconds since boot): the steps it may make while it starts
+# are the only ones there should be.
+late_steps() {
+    grep 'stepped by' | LC_ALL=C awk -v s="${1:-0}" '{ t = $0; sub(/^\[ */, "", t); sub(/\].*/, "", t); if (t * 1000000 > s + 120000000) n++ } END { print n + 0 }'
+}
+
+# Whether the clock is kept as a mux needs it: one time service (chrony), synchronised, the offset
+# and its RMS under 10 ms, no step since the first two minutes after chronyd started. Prints what
+# it sees; false when something is not right.
+# The time services that run, each once: chronyd is another name of chrony.service on Debian.
+time_services() {
+    seen=
+    for u in $TIME_UNITS; do
+        systemctl is-active --quiet "$u" 2>/dev/null || continue
+        id=$(systemctl show -p Id --value "$u" 2>/dev/null)
+        id=${id%.service}
+        case " $seen " in *" ${id:-$u} "*) ;; *) seen="$seen ${id:-$u}" ;; esac
+    done
+    printf '%s' "$seen"
+}
+
+clock_check() {
+    step "Checking the system clock"
+    if in_container; then
+        say "This is a container: its clock is the host's. Check it there: install.sh --check-clock"
+        return 0
+    fi
+    bad=0
+    running=$(time_services)
+    case "$running" in
+        " chrony" | " chronyd") say "time service:  chrony" ;;
+        "") say "FAIL  no time service runs"; bad=1 ;;
+        *) say "FAIL  time services:$running (one only: chrony)"; bad=1 ;;
+    esac
+    if ! have chronyc; then
+        say "FAIL  no chrony (install.sh --clock)"
+        return 1
+    fi
+    tracking=$(chronyc -n tracking 2>/dev/null) || { say "FAIL  chronyd does not answer"; return 1; }
+    printf '%s\n' "$tracking" | clock_verdict "$(chronyc -n sources 2>/dev/null | grep -c '^\^[*+]')" || bad=1
+    unit=$(chrony_unit)
+    start_us=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit" 2>/dev/null)
+    steps=$(journalctl -u "$unit" -b -o short-monotonic --no-pager 2>/dev/null | late_steps "$start_us")
+    if [ "$steps" = 0 ]; then
+        say "steps:         none since chronyd started"
+    else
+        say "FAIL  steps:   $steps since chronyd started (journalctl -u $unit | grep stepped)"
+        bad=1
+    fi
+    if [ "$bad" = 0 ]; then say "PASS: the clock is kept as a mux needs it"; else say "The clock is not kept as a mux needs it: see above."; fi
+    [ "$bad" = 0 ]
+}
+
+case "$ACTION" in
+    clock)
+        if ! in_container && ! { have systemctl && [ -d /run/systemd/system ]; }; then
+            die "no systemd here: keep the clock in time with the tools of this system"
+        fi
+        clock_setup
+        clock_check || true
+        exit 0
+        ;;
+    check-clock)
+        if clock_check; then exit 0; else exit 1; fi
+        ;;
+esac
 case "$(uname -m)" in
     x86_64 | amd64) ARCH=x86_64 ;;
     aarch64 | arm64) ARCH=aarch64 ;;
@@ -191,6 +451,7 @@ if [ "$WHAT" = dabforge ]; then
 fi
 
 if [ "$WHAT" = dabforge ]; then
+    clock_setup
     FIRST=
     if [ ! -e "$DATA/dabforge.toml" ]; then
         # a first config: the web UI and an administrator; the password is shown once, below
@@ -202,8 +463,9 @@ if [ "$WHAT" = dabforge ]; then
 # web UI and starts the new version in its own place.
 [Unit]
 Description=DABforge, DAB+ multiplexer
-After=network-online.target
-Wants=network-online.target
+# the muxes take the time of their frames from the system clock when they start
+After=network-online.target time-sync.target
+Wants=network-online.target time-sync.target
 
 [Service]
 User=$SVC
@@ -280,6 +542,7 @@ if [ "$WHAT" = dabforge ]; then
     say ""
     say "Config:   $DATA/dabforge.toml (the web UI edits it)"
     say "Log:      journalctl -u dabforge -f"
+    say "Clock:    sh install.sh --check-clock (offset under 10 ms, no steps)"
     if ! command -v chromium-headless-shell >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
         say "Looks:    slide looks made of a web page ($DATA/looks) need Chromium: apt install chromium-headless-shell"
     fi

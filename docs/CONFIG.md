@@ -184,6 +184,10 @@ label = "My Mux"             # 16 characters
 short_label = "MyMux"        # 8, made of characters of the label, in order
 local_time_offset = "auto"   # or "+1"
 alarm = false                # alarm announcements possible (FIG 0/0 flag, cluster 0xFF)
+tist = false                 # time stamps (TIST) for a single-frequency network
+tist_offset_ms = 0           # time stamp = frame time + this
+tai_utc_s = 37               # TAI - UTC for the time stamps: given, so the mux starts without the
+                             # leap second list from the internet; one more after a leap second
 
 [[mux.service]]
 id = "one"

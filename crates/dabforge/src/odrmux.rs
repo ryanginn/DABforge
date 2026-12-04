@@ -569,7 +569,13 @@ pub(super) fn change(rt: &MuxRt, odr: &Arc<OdrRt>, m: &Mux, w: &mut Wiring, late
     }
     *odr.feeds.lock() = feeds;
     *odr.cfg.lock() = m.clone();
-    let restart = old.eid != m.eid || old.ecc != m.ecc || old.outputs != m.outputs || old.tist != m.tist || old.tist_offset_ms != m.tist_offset_ms || old.local_time_offset != m.local_time_offset;
+    let restart = old.eid != m.eid
+        || old.ecc != m.ecc
+        || old.outputs != m.outputs
+        || old.tist != m.tist
+        || old.tist_offset_ms != m.tist_offset_ms
+        || old.tai_utc_s != m.tai_utc_s
+        || old.local_time_offset != m.local_time_offset;
     if restart {
         // the control thread starts it again with the new config
         odr.kill();

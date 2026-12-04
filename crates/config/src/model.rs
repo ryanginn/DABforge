@@ -371,6 +371,9 @@ pub struct ApiToken {
     pub sources: Vec<String>,
 }
 
+/// TAI - UTC in seconds since the leap second at the end of 2016.
+pub const TAI_UTC_S: i32 = 37;
+
 /// One DAB ensemble.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -428,6 +431,11 @@ pub struct Mux {
     pub tist: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tist_offset_ms: Option<i32>,
+    /// TAI - UTC in seconds for the time stamps ([`TAI_UTC_S`] when not set). A value of its own,
+    /// so a mux with time stamps starts without fetching the leap second list from the internet.
+    /// After a leap second it changes, and the mux takes it at its next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tai_utc_s: Option<i32>,
     /// The programme guide of the mux (SPI): names, descriptions and logos of its stations, made
     /// by DABforge and sent in a packet sub-channel of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]

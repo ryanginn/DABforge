@@ -443,6 +443,9 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
                 c.warning(&format!("{place} / frequency info {}", f.id), "no frequencies");
             }
         }
+        if let Some(t) = m.tai_utc_s.filter(|t| !(1..=100).contains(t)) {
+            c.error(&format!("{place} / TAI - UTC"), format!("{t} s: 37 since 2017"));
+        }
         for o in m.outputs.iter().filter(|_| m.active) {
             match o {
                 Output::EdiTcp { listen } | Output::EtiTcp { listen } => c.port(&format!("{place} output"), listen),

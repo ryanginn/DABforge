@@ -93,6 +93,14 @@ password once. The container uses the network of the host: the web UI is on port
 outputs listen on the ports the config names. A new version:
 `sudo docker compose pull && sudo docker compose up -d` (the muxes are interrupted for a few seconds).
 
+The clock: a mux stamps every frame with the time of the system clock (single-frequency networks
+send each frame at that time), so the clock has to be in time and must not jump while the mux runs.
+The install keeps it with chrony (other time services off, a step only while chrony starts at boot,
+slewing after that) and starts DABforge once it is in time. On a host that runs the container, the
+same for the host alone: `curl -fsSL .../install.sh | sudo sh -s -- --clock`. Check it any time with
+`sh install.sh --check-clock` (offset under 10 ms, no step since chrony started). Your own NTP
+servers: `... | sudo DABFORGE_NTP="ntp1.example ntp2.example" sh -s -- --clock`.
+
 ## First steps
 
 1. Open `http://<the machine>:9090` and log in with the password from the install.

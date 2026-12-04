@@ -134,6 +134,11 @@ pub fn mux_conf(m: &Mux, run: &Run) -> Result<String, String> {
     if let Some(ms) = m.tist_offset_ms.filter(|_| m.tist) {
         w.kv("tist_offset", f64::from(ms) / 1000.0);
     }
+    if m.tist {
+        // given, not fetched: without it ODR-DabMux downloads the leap second list at every start
+        // with time stamps, and does not start when that fails
+        w.kv("tai_clock_offset", m.tai_utc_s.unwrap_or(dabforge_config::TAI_UTC_S));
+    }
     w.kv("managementport", run.management_port);
     w.close();
 
@@ -514,6 +519,21 @@ mod tests {
         assert_eq!(back.outputs, m.outputs);
         assert!(text.contains("zmqendpoint \"tcp://127.0.0.1:12722\"") && text.contains("managementport 12720"));
         assert!(text.contains("throttle \"simul://\""));
+        assert!(!text.contains("tai_clock_offset"), "no time stamps: nothing of TAI");
+    }
+
+    #[test]
+    fn time_stamps_bring_their_own_tai_offset() {
+        let mut m = import_mux(SAMPLE, "main", &mut Vec::new()).unwrap();
+        m.tist = true;
+        m.tist_offset_ms = Some(1500);
+        let feeds = feeds_of(&m);
+        let run = Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into() };
+        let text = mux_conf(&m, &run).unwrap();
+        assert!(text.contains("tist true") && text.contains("tist_offset 1.5"), "{text}");
+        assert!(text.contains("tai_clock_offset 37"), "{text}");
+        m.tai_utc_s = Some(38);
+        assert!(mux_conf(&m, &run).unwrap().contains("tai_clock_offset 38"));
     }
 
     #[test]
