@@ -248,6 +248,12 @@ export function Sources({ d }: { d: Data }) {
               {s.lufsS !== null && <span>{s.lufsS.toFixed(1)} LUFS (S)</span>}
               {s.lufsI !== null && <span>{s.lufsI.toFixed(1)} LUFS (I)</span>}
               {s.truePeakDb !== null && <span>{s.truePeakDb.toFixed(1)} dBTP</span>}
+              {s.autoState && s.autoState !== 'off' && (
+                <span className="num-steady">
+                  auto {(s.autoGainDb ?? 0) >= 0 ? '+' : ''}
+                  {(s.autoGainDb ?? 0).toFixed(1)} dB
+                </span>
+              )}
               {s.reconnects > 0 && <span>{s.reconnects} reconnects</span>}
             </div>
             {s.title && <div style={{ marginTop: 10 }}>{s.title}</div>}

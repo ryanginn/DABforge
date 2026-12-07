@@ -58,8 +58,26 @@ pub(super) fn wanted(m: &Mux) -> Option<String> {
     }
 }
 
+/// How long a port given out stays reserved: the program binds it within seconds.
+const PORT_HELD: Duration = Duration::from_secs(600);
+
+/// A port on 127.0.0.1 that nothing listens on and that was not given out in the last ten minutes.
+/// The kernel hands out a port that was free a moment ago again: two muxes then got the same input
+/// port, the second ODR-DabMux could not bind it and started again every three seconds without end.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").ok().and_then(|l| l.local_addr().ok()).map_or(0, |a| a.port())
+    static GIVEN: std::sync::OnceLock<Mutex<HashMap<u16, Instant>>> = std::sync::OnceLock::new();
+    let given = GIVEN.get_or_init(Default::default);
+    for _ in 0..64 {
+        let Some(port) = std::net::TcpListener::bind("127.0.0.1:0").ok().and_then(|l| l.local_addr().ok()).map(|a| a.port()) else { continue };
+        let mut g = given.lock();
+        let now = Instant::now();
+        g.retain(|_, at| now.duration_since(*at) < PORT_HELD);
+        if let std::collections::hash_map::Entry::Vacant(e) = g.entry(port) {
+            e.insert(now);
+            return port;
+        }
+    }
+    0
 }
 
 /// "tcp://*:9001" for an address the config may write as "tcp://*:9001", "0.0.0.0:9001" or "9001".
@@ -611,4 +629,17 @@ pub(super) fn change(rt: &MuxRt, odr: &Arc<OdrRt>, m: &Mux, w: &mut Wiring, late
     next.service_subch = service_subch(m);
     next.alarm = m.alarm;
     next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_port_is_given_out_once() {
+        let ports: Vec<u16> = (0..200).map(|_| free_port()).collect();
+        let distinct: BTreeSet<u16> = ports.iter().copied().collect();
+        assert_eq!(distinct.len(), ports.len(), "a port given out twice");
+        assert!(!distinct.contains(&0));
+    }
 }

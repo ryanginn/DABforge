@@ -59,10 +59,51 @@ pub struct Config {
     pub exchange: Option<serde::de::IgnoredAny>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
+    /// How the stations with `loudness_auto` are brought to one loudness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness: Option<Loudness>,
     /// Muxes of other operators that carry stations of this config: named once, a station lists
     /// the ones it is on (`also_on`).
     #[serde(default, rename = "other_mux", skip_serializing_if = "Vec::is_empty")]
     pub other_muxes: Vec<OtherMux>,
+}
+
+/// The slow loudness normalisation of the stations that have `loudness_auto`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Loudness {
+    /// The loudness every station with `loudness_auto` is brought to (LUFS, EBU R128): on air,
+    /// with the station's own `gain_db`.
+    #[serde(default = "default_target_lufs")]
+    pub target_lufs: f32,
+    /// The gain stays within +- this (dB).
+    #[serde(default = "default_loudness_max_db")]
+    pub max_db: f32,
+    /// The most the gain moves in a minute (dB): slow enough not to be heard as a change.
+    #[serde(default = "default_loudness_rate")]
+    pub rate_db_per_min: f32,
+    /// The loudness is taken over this many seconds (pauses and silence left out).
+    #[serde(default = "default_loudness_window")]
+    pub window_s: u32,
+}
+
+impl Default for Loudness {
+    fn default() -> Self {
+        Self { target_lufs: default_target_lufs(), max_db: default_loudness_max_db(), rate_db_per_min: default_loudness_rate(), window_s: default_loudness_window() }
+    }
+}
+
+fn default_target_lufs() -> f32 {
+    -14.0
+}
+fn default_loudness_max_db() -> f32 {
+    6.0
+}
+fn default_loudness_rate() -> f32 {
+    0.5
+}
+fn default_loudness_window() -> u32 {
+    300
 }
 
 /// A mux this config does not describe (another operator's), for linking and the programme guide.
@@ -540,6 +581,10 @@ pub struct Station {
     pub now_playing: Option<NowPlaying>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gain_db: Option<f32>,
+    /// Brought slowly to the loudness of `[loudness]` (one gain, a fraction of a dB a minute;
+    /// the sound itself is not touched).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub loudness_auto: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dls: Option<Dls>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -942,6 +987,9 @@ pub struct Source {
     /// Where "now playing" comes from (DLS and slides of every output).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now_playing: Option<NowPlaying>,
+    /// Brought slowly to the loudness of `[loudness]`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub loudness_auto: bool,
     #[serde(default, rename = "output", skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<EncoderOutput>,
 }

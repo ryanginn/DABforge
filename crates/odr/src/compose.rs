@@ -255,6 +255,7 @@ pub fn import_compose(text: &str, config: &mut Config, notes: &mut Vec<String>) 
             retime: c.env.get("AUDIOENC_RETIME").is_some_and(|v| v == "1"),
             // an encoder told to write the title of its stream as the text: the stream names the songs
             now_playing: c.env.contains_key("DLS_FILE").then_some(NowPlaying::Icy),
+            loudness_auto: false,
             outputs: vec![output],
         });
     }

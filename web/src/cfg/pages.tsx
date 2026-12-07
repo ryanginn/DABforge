@@ -60,6 +60,7 @@ import {
 import { NoticeRows, SlideRows } from "./slides";
 import { PageLayout } from "../layout";
 import type { Data } from "../pages";
+import type { SourceStats } from "../types";
 
 export type Go = (page: string) => void;
 
@@ -171,6 +172,51 @@ export function NameRows({
 
 /* ---------- a station ---------- */
 
+/** What the loudness normalisation of a station does now, in words. */
+const AUTO_STATES: Record<string, string> = {
+  learning: "measuring (half a minute of sound first)",
+  moving: "on its way to the target",
+  at_target: "at the target",
+  at_limit: "at the end of its range",
+  no_headroom: "louder would put the peaks over -1 dBTP",
+  off: "off",
+};
+
+/** The slow loudness normalisation of a station: its switch, the target of every station that
+ * has it, and what it does now. */
+function LoudnessRows({ p, src }: { p: Path; src?: SourceStats }) {
+  const { cfg } = useEd();
+  const on = !!getAt(cfg, [...p, "loudness_auto"]);
+  const l = cfg.loudness ?? {};
+  const rate = l.rate_db_per_min ?? 0.5;
+  const gain = src?.autoGainDb ?? 0;
+  const shown = src && (on || Math.abs(gain) >= 0.05);
+  return (
+    <>
+      <Row
+        label="Automatic loudness"
+        hint={`brought slowly to the target: one gain, at most ${rate} dB a minute and ${l.max_db ?? 6} dB either way; the sound itself is not touched`}
+      >
+        <TogF p={[...p, "loudness_auto"]} />
+      </Row>
+      {on && (
+        <Row label="Target" hint="the loudness on air, with the volume above; the same for every station with automatic loudness">
+          <NumF p={["loudness", "target_lufs"]} unit="LUFS" ph="-14" step={0.5} min={-40} max={-5} />
+        </Row>
+      )}
+      {shown && (
+        <Row label="Now">
+          <span className="num-steady">
+            {src.lufsWindow != null ? `${src.lufsWindow.toFixed(1)} LUFS on air over ${Math.round((l.window_s ?? 300) / 60)} min` : "no reading yet"},
+            gain {gain >= 0 ? "+" : ""}
+            {gain.toFixed(1)} dB, {AUTO_STATES[src.autoState ?? "off"] ?? src.autoState}
+          </span>
+        </Row>
+      )}
+    </>
+  );
+}
+
 export function StationPage({ i, go, d }: { i: number; go: Go; d: Data }) {
   const { cfg, apply } = useEd();
   const st = cfg.station?.[i];
@@ -267,6 +313,7 @@ export function StationPage({ i, go, d }: { i: number; go: Go; d: Data }) {
         <Row label="Volume">
           <NumF p={[...p, "gain_db"]} unit="dB" ph="0" step={0.5} />
         </Row>
+        <LoudnessRows p={p} src={d.sources.find((s) => s.id === st.id)} />
       </Card>
       <TitlesCard p={[...p, "now_playing"]} st={st} d={d} />
       <TextCard p={[...p, "dls"]} st={st} d={d} />

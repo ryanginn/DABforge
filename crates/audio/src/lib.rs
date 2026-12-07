@@ -5,6 +5,7 @@
 
 pub mod frames;
 mod hls;
+pub mod loudness;
 mod ogg;
 
 use std::collections::VecDeque;
@@ -861,6 +862,12 @@ pub struct Playout {
     pub noise_s: u32,
     diff_acc: f64,
     prev: [f32; 2],
+    /// slow loudness normalisation (a gain of 0 dB while it is off)
+    pub auto: loudness::AutoLevel,
+    /// the true peak of this second so far (linear), of the sound before the gain
+    second_peak: f64,
+    /// the gain put on the last sample, for a ramp to the next one
+    applied: f32,
 }
 
 impl Playout {
@@ -889,7 +896,26 @@ impl Playout {
             noise_s: 0,
             diff_acc: 0.0,
             prev: [0.0; 2],
+            auto: loudness::AutoLevel::new(),
+            second_peak: 0.0,
+            applied: 1.0,
         }
+    }
+
+    /// The normalisation's gain on `out`: from the gain put on the last sample to the gain of now,
+    /// in a straight line over the block, so a change is never a step.
+    fn put_gain(&mut self, out: &mut [f32]) {
+        let (from, to) = (self.applied, self.auto.gain());
+        if from == 1.0 && to == 1.0 {
+            return;
+        }
+        let frames = (out.len() / 2).max(1) as f32;
+        for (i, f) in out.chunks_exact_mut(2).enumerate() {
+            let g = from + (to - from) * (i + 1) as f32 / frames;
+            f[0] *= g;
+            f[1] *= g;
+        }
+        self.applied = to;
     }
 
     /// `frames` stereo frames (2 * frames samples) as i16; silence while there is not enough audio.
@@ -923,6 +949,8 @@ impl Playout {
                 f[1] *= w;
             }
             out.resize(n, 0.0);
+            drop(g);
+            self.put_gain(&mut out);
             return (out.iter().map(|&s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect(), None);
         }
         self.level += (have as f64 - self.level) / 50.0;
@@ -931,6 +959,8 @@ impl Playout {
         if g.since.is_some_and(|t| t.elapsed() >= BURST_IN) {
             g.since = None;
             self.level = have as f64;
+            // another stream, or the same one connected anew: its level is learnt anew
+            self.auto.new_stream();
         }
         if self.level - target as f64 > JUMP.max(target / 3) as f64 {
             let skip = (((self.level - target as f64) as usize) & !1).min(have - n);
@@ -982,6 +1012,8 @@ impl Playout {
         self.acc_samples += frames as u64;
         if let Some(r) = self.r128.as_mut() {
             let _ = r.add_frames_f32(&out);
+            let tp = (0..2).filter_map(|c| r.prev_true_peak(c).ok()).fold(0.0f64, f64::max);
+            self.second_peak = self.second_peak.max(tp);
         }
         if self.acc_samples >= RATE as u64 {
             let rms = (self.acc.0 / self.acc.1.max(1) as f64).sqrt().max(1e-9);
@@ -1000,10 +1032,15 @@ impl Playout {
                 self.lufs_i = f(r.loudness_global());
                 let tp = (0..2).filter_map(|c| r.true_peak(c).ok()).fold(0.0f64, f64::max);
                 self.true_peak_db = (tp > 0.0).then(|| (20.0 * tp.log10()) as f32);
+                let second_peak = (self.second_peak > 0.0).then(|| (20.0 * self.second_peak.log10()) as f32);
+                self.auto.second(self.lufs_s, second_peak);
             }
+            self.second_peak = 0.0;
             self.acc = (0.0, 0, 0.0);
             self.acc_samples = 0;
         }
+        // after the measurements: they are of the sound as it comes
+        self.put_gain(&mut out);
         (out.iter().map(|&s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect(), title)
     }
 }
@@ -1203,6 +1240,31 @@ mod tests {
         }
         assert!(out.contains(&0.0) && out.last().is_some_and(|&s| s > 0.39));
         assert!(steepest(&out[2 * FADE..]) < 0.01, "a step of {}", steepest(&out[2 * FADE..]));
+    }
+
+    #[test]
+    fn the_normalising_gain_comes_in_as_a_ramp_after_the_measurements() {
+        let ring: SharedRing = Arc::default();
+        let mut p = Playout::new(ring.clone(), 200);
+        // the stream comes as fast as it is played, the delay held
+        ring.lock().push(&vec![0.4; 2 * 9600], 1 << 24);
+        let mut out = Vec::new();
+        let mut round = |p: &mut Playout, out: &mut Vec<f32>| {
+            ring.lock().push(&vec![0.4; 2 * 5760], 1 << 24);
+            out.extend(p.take(5760).0.iter().map(|&s| f32::from(s) / 32767.0));
+        };
+        round(&mut p, &mut out);
+        // the normalisation decides on 6 dB less
+        p.auto.gain_db = -6.0;
+        for _ in 0..3 {
+            round(&mut p, &mut out);
+        }
+        let half = 0.4 * 10f32.powf(-6.0 / 20.0);
+        assert!(out.last().is_some_and(|&s| (s - half).abs() < 0.002), "{:?}", out.last());
+        // no step: over a block, as smooth as the fade in
+        assert!(steepest(&out[2 * FADE..]) < 0.001, "a step of {}", steepest(&out[2 * FADE..]));
+        // the meters still see the sound as it came
+        assert!(p.peak_db.is_none() || p.peak_db.is_some_and(|d| d > -8.5), "{:?}", p.peak_db);
     }
 
     #[test]

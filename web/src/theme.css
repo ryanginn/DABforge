@@ -2834,3 +2834,9 @@ textarea.toml {
   flex: 1;
   width: auto;
 }
+
+/* live numbers in a line of text: they keep their width as they tick */
+.num-steady {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

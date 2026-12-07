@@ -281,8 +281,18 @@ impl Programme {
         self.silent_s.load(Ordering::Relaxed) >= s.silence_after_s.or(self.dls.silence_after_s).unwrap_or(60)
     }
 
+    /// The slide while no song plays: the station's own template when it has one (no song in it, no
+    /// "now playing" label, the logo or the record where the cover goes), else the station slide of
+    /// its look.
     fn station_slide(&self) -> Vec<u8> {
-        dabforge_sls::encode_jpeg(&dabforge_sls::station(&self.style, &self.assets, "", &self.extra(None)), self.budget())
+        let img = match self.sls.as_ref().and_then(|s| s.template.as_ref().map(|t| (s, t))) {
+            Some((sls, t)) => {
+                let d = dabforge_sls::template::Data { artist: "", title: "", label: "", station: self.dls.station_text.as_deref().unwrap_or(""), lines: &sls.notice_lines };
+                dabforge_sls::template::render(t, &self.assets, &d, None)
+            }
+            None => dabforge_sls::station(&self.style, &self.assets, "", &self.extra(None)),
+        };
+        dabforge_sls::encode_jpeg(&img, self.budget())
     }
 
     fn budget(&self) -> usize {
@@ -548,8 +558,7 @@ impl Programme {
                 self.rotation = 0;
                 self.next_rotate = now;
                 if self.sls.is_some() {
-                    let img = dabforge_sls::station(&self.style, &self.assets, "", &self.extra(None));
-                    self.song_slide = Some(dabforge_sls::encode_jpeg(&img, self.budget()));
+                    self.song_slide = Some(self.station_slide());
                     self.set_slide(self.song_slide.clone(), "station");
                 }
             }
@@ -575,7 +584,7 @@ impl Programme {
                 if had && self.notice_until.is_none() {
                     self.song_slide = match self.item.clone() {
                         Some(item) if !item.is_empty() => self.render_song(&item),
-                        _ => Some(dabforge_sls::encode_jpeg(&dabforge_sls::station(&self.style, &self.assets, "", &self.extra(None)), self.budget())),
+                        _ => Some(self.station_slide()),
                     };
                     let kind = if self.item.is_some() { "song" } else { "station" };
                     self.set_slide(self.song_slide.clone(), kind);
@@ -608,8 +617,7 @@ impl Programme {
         }
         // a first slide when nothing came yet
         if first && self.sls.is_some() && self.item.is_none() && self.status.lock().slide.is_none() {
-            let img = dabforge_sls::station(&self.style, &self.assets, "", &self.extra(None));
-            self.song_slide = Some(dabforge_sls::encode_jpeg(&img, self.budget()));
+            self.song_slide = Some(self.station_slide());
             self.set_slide(self.song_slide.clone(), "station");
         }
     }
@@ -698,6 +706,22 @@ mod dls_tests {
         // the notices take their turns again, counted from the return of the sound
         p.tick(t0 + Duration::from_secs(42));
         assert_eq!(kind(&p), "notice");
+    }
+
+    #[test]
+    fn a_station_with_a_template_shows_it_also_without_a_song() {
+        let pad = Arc::new(Mutex::new(PadEncoder::new(40).unwrap()));
+        let template = dabforge_config::SlideTemplate { layers: vec![dabforge_config::SlideLayer::Fill { color: "#ff0000".into() }] };
+        let sls = Sls { template: Some(template), ..Default::default() };
+        let mut p = Programme::new(None, Some(sls), None, pad);
+        p.notice_next = Instant::now() + Duration::from_secs(60);
+        p.tick(Instant::now());
+        assert_eq!(p.status.lock().slide_kind, "station");
+        let slide = p.status.lock().slide.clone().expect("a first slide");
+        // the template's plain red, not the look (compared as made: the image crate cannot read back
+        // the optimised tables of a slide, see encode_jpeg_plain)
+        let red = dabforge_sls::encode_jpeg(&image::RgbImage::from_pixel(320, 240, image::Rgb([255, 0, 0])), p.budget());
+        assert!(*slide == red, "the station slide is not the template");
     }
 
     #[test]

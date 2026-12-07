@@ -31,7 +31,7 @@ fn slide_size(img: RgbImage) -> RgbImage {
 
 /// The cover as it is kept: at slide size, as a JPEG.
 fn kept(img: RgbImage) -> Vec<u8> {
-    dabforge_sls::encode_jpeg(&slide_size(img), COVER_BYTES)
+    dabforge_sls::encode_jpeg_plain(&slide_size(img), COVER_BYTES)
 }
 
 pub struct Covers {
@@ -131,5 +131,26 @@ mod tests {
         assert!(jpeg.len() <= COVER_BYTES, "{} bytes", jpeg.len());
         let back = dabforge_sls::load_rgb(&jpeg).expect("a kept cover decodes");
         assert_eq!(back.dimensions(), (320, 320));
+    }
+
+    /// Mean difference per channel between two pictures of one size.
+    fn mean_diff(a: &RgbImage, b: &RgbImage) -> [f64; 3] {
+        let mut d = [0f64; 3];
+        for (p, q) in a.pixels().zip(b.pixels()) {
+            for c in 0..3 {
+                d[c] += f64::from(p[c].abs_diff(q[c]));
+            }
+        }
+        d.map(|x| x / f64::from(a.width() * a.height()))
+    }
+
+    #[test]
+    fn a_kept_cover_looks_like_the_cover() {
+        // smooth colours, as most covers have: what comes back must be the same picture
+        let img = RgbImage::from_fn(600, 600, |x, y| image::Rgb([(x * 255 / 600) as u8, (y * 255 / 600) as u8, 200 - ((x + y) * 100 / 1200) as u8]));
+        let want = slide_size(img.clone());
+        let back = dabforge_sls::load_rgb(&kept(img)).expect("a kept cover decodes");
+        let d = mean_diff(&want, &back);
+        assert!(d.iter().all(|&x| x < 4.0), "mean difference per channel {d:?}");
     }
 }

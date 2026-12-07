@@ -154,6 +154,13 @@ export interface SourceStats {
   lufsS: number | null
   lufsI: number | null
   truePeakDb: number | null
+  /** slow loudness normalisation: "off", "learning", "moving", "at_target", "at_limit", "no_headroom" */
+  autoState?: string
+  /** loudness over the window of the normalisation (LUFS, gated) */
+  lufsWindow?: number | null
+  /** the gain of the normalisation now (dB) */
+  autoGainDb?: number
+  autoTargetLufs?: number | null
   title: string | null
   superframes: number
   reconnects: number

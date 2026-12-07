@@ -24,11 +24,11 @@ pub use text::PAIRS;
 pub const W: u32 = 320;
 pub const H: u32 = 240;
 
-fn jpeg(img: &RgbImage, quality: u8) -> Option<Vec<u8>> {
+fn jpeg(img: &RgbImage, quality: u8, optimized: bool) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     let mut enc = jpeg_encoder::Encoder::new(&mut buf, quality);
     enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_0);
-    enc.set_optimized_huffman_tables(true);
+    enc.set_optimized_huffman_tables(optimized);
     enc.encode(img.as_raw(), img.width() as u16, img.height() as u16, jpeg_encoder::ColorType::Rgb).ok()?;
     Some(buf)
 }
@@ -37,9 +37,20 @@ fn jpeg(img: &RgbImage, quality: u8) -> Option<Vec<u8>> {
 /// fits. Chroma at half resolution (4:2:0), as slides commonly are: the most common form, which
 /// decoders in hardware take too.
 pub fn encode_jpeg(img: &RgbImage, max_bytes: usize) -> Vec<u8> {
+    encode(img, max_bytes, true)
+}
+
+/// As [`encode_jpeg`], with the standard Huffman tables instead of tables made for the picture: for a
+/// JPEG that DABforge decodes again itself. The JPEG decoder of the `image` crate (zune-jpeg) reads
+/// the optimised tables of `jpeg-encoder` wrongly (green stripes); browsers and receivers read them right.
+pub fn encode_jpeg_plain(img: &RgbImage, max_bytes: usize) -> Vec<u8> {
+    encode(img, max_bytes, false)
+}
+
+fn encode(img: &RgbImage, max_bytes: usize, optimized: bool) -> Vec<u8> {
     let mut smallest: Option<Vec<u8>> = None;
     for q in (20..=90).rev().step_by(5) {
-        if let Some(b) = jpeg(img, q) {
+        if let Some(b) = jpeg(img, q, optimized) {
             if b.len() <= max_bytes {
                 return b;
             }

@@ -33,6 +33,12 @@ pub struct SourceStats {
     pub lufs_s: Option<f32>,
     pub lufs_i: Option<f32>,
     pub true_peak_db: Option<f32>,
+    /// slow loudness normalisation: its state ("off", "learning", "moving", "at_target",
+    /// "at_limit", "no_headroom"), the loudness of its window (LUFS), its gain now (dB), its target
+    pub auto_state: String,
+    pub lufs_window: Option<f32>,
+    pub auto_gain_db: f32,
+    pub auto_target_lufs: Option<f32>,
     pub title: Option<String>,
     pub superframes: u64,
     pub reconnects: u64,
@@ -67,8 +73,18 @@ pub struct SourceRt {
     outs: Vec<OutRt>,
     /// where the titles of the stream go (when they are the station's "now playing")
     icy: Arc<Mutex<Option<dabforge_content::PushSlot>>>,
+    /// what the loudness normalisation is told (read by the source's thread: no restart)
+    loudness: Arc<Mutex<dabforge_audio::loudness::Settings>>,
     orders: std::sync::mpsc::Sender<Order>,
     stop: Arc<AtomicBool>,
+}
+
+/// The loudness normalisation of a source as the config says.
+fn loudness_of(cfg: &Config, src: &dabforge_config::Source) -> dabforge_audio::loudness::Settings {
+    let l = cfg.loudness.clone().unwrap_or_default();
+    // the fixed volume of its outputs comes after: the target is the loudness on air
+    let fixed_db = src.outputs.first().and_then(|o| o.gain_db).unwrap_or(0.0);
+    dabforge_audio::loudness::Settings { on: src.loudness_auto, target_lufs: l.target_lufs, max_db: l.max_db, rate_db_per_min: l.rate_db_per_min, window_s: l.window_s, fixed_db }
 }
 
 impl SourceRt {
@@ -258,6 +274,7 @@ pub fn start(
                 lines.push(format!("{}: the encoder of {} starts anew (a short gap)", src.id, again.join(", ")));
             }
             *p.icy.lock() = icy_slot;
+            *p.loudness.lock() = loudness_of(cfg, src);
             out.push(SourceRt { outs, ..p.clone() });
             continue;
         }
@@ -287,11 +304,13 @@ pub fn start(
             continue;
         }
         let mut playout = Playout::new(ring.clone(), u64::from(src.delay_ms.unwrap_or(5000)));
+        let loudness = Arc::new(Mutex::new(loudness_of(cfg, src)));
+        playout.auto.set(*loudness.lock());
         let icy = Arc::new(Mutex::new(icy_slot));
         let n_encs = encs.len();
         let stats = Arc::new(Mutex::new(SourceStats { id: src.id.clone(), ..Default::default() }));
         let (orders, inbox) = std::sync::mpsc::channel::<Order>();
-        let (st, sp, id, icy_to) = (stats.clone(), stop.clone(), src.id.clone(), icy.clone());
+        let (st, sp, id, icy_to, loud) = (stats.clone(), stop.clone(), src.id.clone(), icy.clone(), loudness.clone());
         let made = std::thread::Builder::new().name(format!("enc-{id}")).spawn(move || {
             let start = Instant::now();
             let mut n: u64 = 0;
@@ -355,6 +374,10 @@ pub fn start(
                     }
                 }
                 if n % 8 == 0 {
+                    let want = *loud.lock();
+                    if playout.auto.settings() != want {
+                        playout.auto.set(want);
+                    }
                     let mut r = ring.lock();
                     for line in r.news.drain(..) {
                         crate::events::log("input", format!("{id}: {line}"));
@@ -388,6 +411,10 @@ pub fn start(
                     s.lufs_s = playout.lufs_s;
                     s.lufs_i = playout.lufs_i;
                     s.true_peak_db = playout.true_peak_db;
+                    s.auto_state = playout.auto.state.as_str().to_string();
+                    s.lufs_window = playout.auto.window_lufs;
+                    s.auto_gain_db = playout.auto.gain_db;
+                    s.auto_target_lufs = playout.auto.settings().on.then_some(playout.auto.settings().target_lufs);
                     s.superframes = superframes;
                     s.title = last_title.clone();
                 }
@@ -399,7 +426,7 @@ pub fn start(
             continue;
         }
         eprintln!("source {}: {n_encs} encoder output(s)", src.id);
-        out.push(SourceRt { id: src.id.clone(), stats, chain, outs, icy, orders, stop });
+        out.push(SourceRt { id: src.id.clone(), stats, chain, outs, icy, loudness, orders, stop });
     }
     // sources nothing takes any more: until the stations that go have gone
     for p in prev {

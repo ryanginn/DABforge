@@ -368,7 +368,15 @@ impl Config {
         }
         for st in &self.stations {
             if !c.sources.iter().any(|s| s.id == st.id) {
-                c.sources.push(Source { id: st.id.clone(), inputs: st.inputs.clone(), delay_ms: st.delay_ms, retime: st.retime, now_playing: st.now_playing.clone(), outputs: Vec::new() });
+                c.sources.push(Source {
+                    id: st.id.clone(),
+                    inputs: st.inputs.clone(),
+                    delay_ms: st.delay_ms,
+                    retime: st.retime,
+                    now_playing: st.now_playing.clone(),
+                    loudness_auto: st.loudness_auto,
+                    outputs: Vec::new(),
+                });
             }
         }
         // an encoder output is shared by the muxes that take a station the same way. Where its
@@ -702,6 +710,7 @@ impl Config {
                 retime: src.retime,
                 now_playing: src.now_playing.clone(),
                 gain_db: out0.gain_db,
+                loudness_auto: src.loudness_auto,
                 dls: out0.dls.clone(),
                 sls: out0.sls.clone(),
                 description: None,
@@ -1218,6 +1227,14 @@ manual_linking = true
 station = "one"
 bitrate = 64
 "#;
+
+    #[test]
+    fn automatic_loudness_goes_from_the_station_to_its_source_and_back() {
+        let text = LINKED.replace("inputs = [\"http://stream.example/one\"]", "inputs = [\"http://stream.example/one\"]\nloudness_auto = true");
+        let low = Config::from_toml(&text).unwrap().lowered();
+        assert!(low.sources.iter().find(|s| s.id == "one").expect("its source").loudness_auto);
+        assert!(!Config::from_toml(LINKED).unwrap().lowered().sources[0].loudness_auto);
+    }
 
     const PARTNERS: &str = r#"
 [[station]]

@@ -95,6 +95,8 @@ inputs = ["https://stream.example/one"]   # main stream first, then backups: MP3
 streams = ["https://stream.example/one.mp3"]   # public streams, for the programme guide
 # fm_aligned = true          # FM (below) and DAB sound at the same time, the delay is tuned for it:
                              # radios may change over without a jump (the continuity flag)
+# gain_db = -2.0             # a fixed volume change (the encoder starts anew when it changes)
+# loudness_auto = true       # brought slowly to the loudness of [loudness] (below)
 
 [station.now_playing]
 kind = "icy"                 # icy (from the stream: ICY titles, or the comments of a FLAC stream)
@@ -321,6 +323,24 @@ hours = [6, 22]              # shown from 6 to 22 only; days = [1, 2] for Monday
 icon = "facebook"
 text = "facebook.com/radio.example"
 note = "write to us"
+```
+
+## Loudness
+
+Stations with `loudness_auto = true` are brought to one loudness, slowly: one gain per station,
+set from its loudness over the last minutes (EBU R128, pauses and silence left out) and moved by
+a fraction of a dB a minute, so the change is not heard. Nothing else is done to the sound: no
+compression, no limiter. A boost is only taken as far as the peaks stay under -1 dBTP; a cut is
+always taken. When another stream takes over (a backup, a reconnection) its level is measured
+anew and met a little faster for two minutes. Switching it on or off restarts nothing.
+
+```toml
+[loudness]
+target_lufs = -14.0          # where every station with loudness_auto is brought: the loudness on
+                             # air, with the station's own gain_db
+max_db = 6.0                 # the gain stays within +- this
+rate_db_per_min = 0.5        # the most it moves in a minute
+window_s = 300               # the loudness is taken over this many seconds
 ```
 
 ## Monitors, alerts, preview

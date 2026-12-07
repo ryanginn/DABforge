@@ -175,6 +175,18 @@ pub fn missing_files(cfg: &Config) -> Vec<Issue> {
 
 pub fn validate(cfg: &Config) -> Vec<Issue> {
     let mut c = Check::default();
+    if let Some(l) = &cfg.loudness {
+        for (what, ok, range) in [
+            ("target", (-40.0..=-5.0).contains(&l.target_lufs), "between -40 and -5 LUFS"),
+            ("range", (0.0..=20.0).contains(&l.max_db), "0 to 20 dB"),
+            ("pace", (0.05..=10.0).contains(&l.rate_db_per_min), "0.05 to 10 dB a minute"),
+            ("window", (60..=3600).contains(&l.window_s), "60 to 3600 seconds"),
+        ] {
+            if !ok {
+                c.error("loudness", format!("{what}: {range}"));
+            }
+        }
+    }
     // stations, and the services that carry them
     c.unique("config", "station", cfg.stations.iter().map(|s| s.id.as_str()));
     let mut station_sids = HashMap::new();
@@ -633,6 +645,19 @@ rotate_s = 12
         let cfg = Config::from_toml(SAMPLE).unwrap();
         assert_eq!(errors(&cfg), Vec::<String>::new());
         assert_eq!(cu_used(&cfg.muxes[0]), 72);
+        let again = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
+        assert_eq!(cfg, again);
+    }
+
+    #[test]
+    fn loudness_settings_are_read_with_their_defaults_and_checked() {
+        let text = format!("{SAMPLE}\n[loudness]\ntarget_lufs = -12.0\n");
+        let mut cfg = Config::from_toml(&text).unwrap();
+        let l = cfg.loudness.clone().unwrap();
+        assert_eq!((l.target_lufs, l.max_db, l.rate_db_per_min, l.window_s), (-12.0, 6.0, 0.5, 300));
+        assert_eq!(errors(&cfg), Vec::<String>::new());
+        cfg.loudness.as_mut().unwrap().target_lufs = -60.0;
+        assert_eq!(errors(&cfg), ["target: between -40 and -5 LUFS"]);
         let again = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
         assert_eq!(cfg, again);
     }
