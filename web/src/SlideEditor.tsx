@@ -45,6 +45,13 @@ async function getJson(url: string) {
 
 const label = (o: OutputRef) => (o.output ? `${o.source}/${o.output}` : o.source)
 
+/** What the list shows of an output: the station's name, and its bitrate where it has more. */
+function shown(o: OutputRef, all: OutputRef[], names: Record<string, string>) {
+  const name = names[o.source] || o.source
+  const kbps = /^(\d+)k/.exec(o.output)?.[1]
+  return all.filter((x) => x.source === o.source).length > 1 && kbps ? `${name}, ${kbps} kbps` : name
+}
+
 function describe(l: Layer) {
   if (l.kind === 'text') return `text: ${l.field === 'text' ? `"${l.text ?? ''}"` : l.field}`
   if (l.kind === 'image') return `image: ${l.source}`
@@ -65,6 +72,7 @@ function box(l: Layer): [number, number, number, number] | null {
 
 export function SlideEditor() {
   const [outputs, setOutputs] = useState<OutputRef[]>([])
+  const [names, setNames] = useState<Record<string, string>>({})
   const [sel, setSel] = useState<OutputRef | null>(null)
   const [notice, setNotice] = useState(false)
   const [tpl, setTpl] = useState<Template | null>(null)
@@ -79,6 +87,7 @@ export function SlideEditor() {
     ;(async () => {
       try {
         const c = await getJson('./api/config')
+        setNames(Object.fromEntries((c.station ?? []).map((st: J) => [st.id, st.label || st.id])))
         // outputs sending slides now first
         const running: { source: string; output: string }[] = await getJson('./api/outputs')
         const list: OutputRef[] = running.map((o) => ({ source: o.source, output: o.output }))
@@ -209,7 +218,9 @@ export function SlideEditor() {
         </div>
         <select value={sel ? label(sel) : ''} onChange={(e) => setSel(outputs.find((o) => label(o) === e.target.value) ?? null)}>
           {outputs.map((o) => (
-            <option key={label(o)}>{label(o)}</option>
+            <option key={label(o)} value={label(o)}>
+              {shown(o, outputs, names)}
+            </option>
           ))}
         </select>
         <div className="tabs">

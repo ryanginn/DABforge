@@ -505,6 +505,14 @@ pub async fn preview(State(app): State<Arc<App>>, Json(r): Json<PreviewReq>) -> 
             (st.cover.clone(), st.item.clone())
         })
         .unwrap_or((None, None));
+    // the quality of its slides on air: what the smallest PAD of the station gives
+    let pad_quality = run.config.sources.iter().find(|s| s.id == r.station).and_then(|s| {
+        s.outputs
+            .iter()
+            .filter(|o| o.pad_len > 0)
+            .map(|o| dabforge_sls::slide_jpeg(usize::from(o.pad_len), dabforge_config::frames_per_second(o.codec.resolved(o.bitrate), o.sample_rate) as f32))
+            .min_by_key(|a| (a.quality, a.bytes))
+    });
     drop(run);
     let out = tokio::task::spawn_blocking(move || {
         let started = Instant::now();
@@ -554,11 +562,16 @@ pub async fn preview(State(app): State<Arc<App>>, Json(r): Json<PreviewReq>) -> 
             Ok(img) => {
                 let img = if img.dimensions() == (dabforge_sls::W, dabforge_sls::H) { img } else { dabforge_sls::draw::crop_to(&img, dabforge_sls::W, dabforge_sls::H) };
                 let max = sls.max_bytes.unwrap_or(50_000);
-                let jpeg = dabforge_sls::encode_jpeg(&img, max);
+                let aim = pad_quality.unwrap_or(dabforge_sls::SlideJpeg { quality: 90, bytes: 30_000 });
+                let jpeg = dabforge_sls::encode_jpeg_at(&img, max, aim);
+                // the slide as the page drew it, before the JPEG: to see what the compression takes
+                let mut png = std::io::Cursor::new(Vec::new());
+                let _ = img.write_to(&mut png, image::ImageFormat::Png);
                 use base64::Engine;
                 json!({
                     "image": format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(&jpeg)),
-                    "bytes": jpeg.len(), "max_bytes": max, "ms": ms, "console": drawn.console, "slide": shown,
+                    "drawn": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.get_ref())),
+                    "bytes": jpeg.len(), "max_bytes": max, "quality": aim.quality, "aim_bytes": aim.bytes, "ms": ms, "console": drawn.console, "slide": shown,
                 })
             }
             Err(e) if e == "none" => json!({ "none": true, "ms": ms, "console": drawn.console, "slide": shown }),

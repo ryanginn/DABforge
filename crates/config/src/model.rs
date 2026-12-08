@@ -682,6 +682,11 @@ pub struct Service {
     /// PAD bytes per AU (default 40)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pad_len: Option<u16>,
+    /// PAD as a rate (kbps, e.g. 4, 8 or 16), made into bytes per audio frame for the codec: AAC-LC
+    /// has twice as many frames as HE-AAC, so the same bytes cost it twice the rate. `pad_len`
+    /// set as well wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pad_kbps: Option<u16>,
     /// While the station is still encoded by an external odr-audioenc: the ZMQ URI it sends to, and
     /// its PAD socket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -730,6 +735,7 @@ impl Default for Service {
             codec: None,
             subch_id: None,
             pad_len: None,
+            pad_kbps: None,
             external_zmq: None,
             pad_socket: None,
             user_apps: Vec::new(),
@@ -742,6 +748,35 @@ impl Default for Service {
             pty: None,
             language: None,
             components: Vec::new(),
+        }
+    }
+}
+
+/// Bytes per audio frame that carry `kbps` of PAD with `codec` (resolved): AAC-LC has a frame every
+/// 960 samples (20 ms at 48 kHz), HE-AAC every 1920, MP2 every 1152. Within what DAB+ allows (8 to
+/// 196 bytes).
+pub fn pad_bytes_for(kbps: u16, codec: Codec, sample_rate: Option<u32>) -> u16 {
+    ((f64::from(kbps) * 125.0 / frames_per_second(codec, sample_rate)).round() as u16).clamp(8, 196)
+}
+
+/// Audio frames a second of `codec` (resolved), each of which carries the PAD: AAC-LC 50 at 48 kHz,
+/// HE-AAC 25, MP2 about 42.
+pub fn frames_per_second(codec: Codec, sample_rate: Option<u32>) -> f64 {
+    let sr = f64::from(sample_rate.unwrap_or(48_000));
+    match codec {
+        Codec::Mp2 => sr / 1152.0,
+        Codec::AacLc => sr / 960.0,
+        _ => sr / 1920.0,
+    }
+}
+
+impl Service {
+    /// PAD bytes per audio frame: `pad_len`, else `pad_kbps` for the codec at the bitrate, else 40.
+    pub fn pad_bytes(&self, default_bitrate: u32) -> u16 {
+        match (self.pad_len, self.pad_kbps) {
+            (Some(n), _) => n,
+            (None, Some(k)) => pad_bytes_for(k, self.codec.unwrap_or_default().resolved(self.bitrate.unwrap_or(default_bitrate)), self.sample_rate),
+            (None, None) => default_pad_len(),
         }
     }
 }
@@ -1043,6 +1078,19 @@ pub enum Codec {
     HeAacV1,
     HeAacV2,
     Mp2,
+}
+
+impl Codec {
+    /// The codec an encoder uses for it at `bitrate` (Auto: chosen from the bitrate, as
+    /// odr-audioenc does for stereo).
+    pub fn resolved(self, bitrate: u32) -> Codec {
+        match self {
+            Codec::Auto if bitrate <= 48 => Codec::HeAacV2,
+            Codec::Auto if bitrate <= 80 => Codec::HeAacV1,
+            Codec::Auto => Codec::AacLc,
+            c => c,
+        }
+    }
 }
 
 /// One encoding of a source: codec, bitrate and its own PAD (DLS/SLS).
@@ -1587,6 +1635,21 @@ pub enum SlideLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pad_as_a_rate_is_bytes_for_the_codec() {
+        // AAC-LC: 50 frames a second at 48 kHz, HE-AAC 25, MP2 about 42
+        assert_eq!([4, 8, 16].map(|k| pad_bytes_for(k, Codec::AacLc, None)), [10, 20, 40]);
+        assert_eq!([4, 8, 16].map(|k| pad_bytes_for(k, Codec::HeAacV1, None)), [20, 40, 80]);
+        assert_eq!([4, 8, 16].map(|k| pad_bytes_for(k, Codec::Mp2, None)), [12, 24, 48]);
+        assert_eq!(pad_bytes_for(1, Codec::AacLc, None), 8, "never below what DAB+ takes");
+        let svc = |bitrate, pad_kbps, pad_len| Service { bitrate: Some(bitrate), pad_kbps, pad_len, ..Default::default() };
+        // auto: AAC-LC at 128, HE-AAC at 64
+        assert_eq!(svc(128, Some(8), None).pad_bytes(96), 20);
+        assert_eq!(svc(64, Some(8), None).pad_bytes(96), 40);
+        assert_eq!(svc(128, Some(8), Some(24)).pad_bytes(96), 24, "bytes set win");
+        assert_eq!(svc(128, None, None).pad_bytes(96), 40);
+    }
 
     fn lines(l: &[&str]) -> Vec<String> {
         l.iter().map(|s| s.to_string()).collect()

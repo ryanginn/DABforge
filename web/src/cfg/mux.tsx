@@ -14,7 +14,7 @@ import { liveOf } from './live'
 import { CHANNELS, CODECS, DATA_KINDS, cuOf, dataOf, host, mapOf, nextSubch, partnerOfTake, planOf, stationOf, svcLabel, takeOf } from './model'
 import { AddStationToMux, Gone, Head, LinkingByHand, NameRows, addData, type Go } from './pages'
 import { OptionCards } from './station'
-import { BitrateSel, Card, ChipsF, Danger, HexF, NumF, OptToggle, ProtSel, Row, Seg, SegF, SelF, TextF, TogF, Toggle, riskyCarriage } from './ui'
+import { BitrateSel, Card, ChipsF, Danger, HexF, NumF, OptToggle, ProtSel, RatePad, Row, Seg, SegF, SelF, TextF, TogF, Toggle, putPad, riskyCarriage } from './ui'
 
 export const MUX_TABS: [string, string][] = [
   ['stations', 'Stations'],
@@ -321,14 +321,13 @@ function StationsTab({ mi, m, go, d }: { mi: number; m: J; go: Go; d: Data }) {
                 <tr>
                   {details && <th title="The order in the capacity; a station that moves takes the sub-channel number of its new place">Place</th>}
                   <th>Station</th>
-                  <th>Bitrate</th>
-                  <th>Protection</th>
+                  <th title="The bitrate of the sub-channel, and under it the rate of text and slides (PAD), which comes out of the sound. AAC-LC has 50 audio frames a second, HE-AAC 25, so the same PAD bytes cost AAC-LC twice as much; set in kbps, the bytes follow the codec. A smaller PAD: more sound, smaller slides of a lower quality.">Bitrate, PAD</th>
+                  <th title="Protection of the sub-channel; under it whether radios list the station (off: no longer listed, its place in the mux stays reserved and its sound keeps going out).">Protection, listed</th>
                   {details && <th>Codec</th>}
                   <th title="Sub-channel number, 0..63, unique on the mux. Empty: the next free one, written down when the config is saved.">Sub-ch</th>
                   {details && <th>CU</th>}
-                  <th title="Seconds without sound after which the station leaves the radios' list on its own (its place in the mux stays, the others play on); it comes back with its sound. For a station of a partner its sound is heard as it comes in.">Silent, off after</th>
+                  <th title="Seconds without sound after which the station leaves the radios' list on its own (its place in the mux stays, the others play on); it comes back with its sound. For a station of a partner its sound is heard as it comes in.">Off if silent</th>
                   <th>On air</th>
-                  <th title="Off: radios no longer list the station. Its place in the mux stays reserved and its sound keeps going out.">Listed</th>
                   <th />
                 </tr>
               </thead>
@@ -363,7 +362,9 @@ function StationsTab({ mi, m, go, d }: { mi: number; m: J; go: Go; d: Data }) {
                       <td>
                         <button type="button" className="tbl-name" onClick={() => (s.take ? go('exchange') : st ? go(`stations/${(cfg.station ?? []).indexOf(st)}`) : undefined)}>
                           <span className="dot" style={{ background: color(e?.subch ?? null) }} />
-                          {svcLabel(cfg, s)}
+                          <span className="nm" title={svcLabel(cfg, s)}>
+                            {svcLabel(cfg, s)}
+                          </span>
                         </button>
                         {s.take && t && (
                           <div className="tbl-under" title="Sent by a partner as they encoded it: their sound, text and slides. Set up in Exchange.">
@@ -388,16 +389,21 @@ function StationsTab({ mi, m, go, d }: { mi: number; m: J; go: Go; d: Data }) {
                             {bitrate} kbps
                           </span>
                         ) : (
-                          <BitrateSel value={bitrate} mp2={s.codec === 'mp2'} onChange={(n) => set([...sp, 'bitrate'], n)} />
+                          <RatePad s={s} bitrate={bitrate} onRate={(n) => set([...sp, 'bitrate'], n)} onPad={(v) => apply((c) => putPad(c.mux[mi].service[si], v))} />
                         )}
                       </td>
                       <td className="prot-cell">
-                        <ProtSel value={s.protection ?? '3-A'} onChange={(v) => set([...sp, 'protection'], v)} />
-                        {risky && (
-                          <span className="warn-mark-icon" title="Above 160 kbps with protection 1-A some radios do not play the station.">
-                            <TriangleAlert size={16} />
+                        <div className="prot-listed">
+                          <span>
+                            <ProtSel value={s.protection ?? '3-A'} onChange={(v) => set([...sp, 'protection'], v)} />
+                            {risky && (
+                              <span className="warn-mark-icon" title="Above 160 kbps with protection 1-A some radios do not play the station.">
+                                <TriangleAlert size={16} />
+                              </span>
+                            )}
                           </span>
-                        )}
+                          <Toggle on={s.enabled !== false} label="On the radio list" onChange={(b) => set([...sp, 'enabled'], b ? undefined : false)} />
+                        </div>
                       </td>
                       {details && <td>{s.take ? <span className="hint">as sent</span> : <SelF p={[...sp, 'codec']} options={CODECS} def="auto" opt />}</td>}
                       <td className="narrow-num">
@@ -410,13 +416,6 @@ function StationsTab({ mi, m, go, d }: { mi: number; m: J; go: Go; d: Data }) {
                       <td className="onair-cell">
                         <OnAir {...liveOf(cfg, d, m, s)} />
                         {now && !now.signalled && <div className="hint warn-text">off the list{now.reason === 'no audio' ? `: silent${now.noAudioS !== null ? ` ${howLong(now.noAudioS)}` : ''}` : now.reason && now.reason !== 'off' ? `: ${now.reason}` : ''}</div>}
-                      </td>
-                      <td>
-                        <Toggle
-                          on={s.enabled !== false}
-                          label="On the radio list"
-                          onChange={(b) => set([...sp, 'enabled'], b ? undefined : false)}
-                        />
                       </td>
                       <td className="row-tools">
                         {s.take ? (

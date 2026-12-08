@@ -46,7 +46,7 @@ pub fn output_id(codec: Codec, bitrate: u32, pad_len: u16) -> String {
 
 /// `station`: the id the service has when it names none of its own.
 fn service_output_id(svc: &Service, station: &str) -> String {
-    let mut s = output_id(svc.codec.unwrap_or_default(), svc.bitrate.unwrap_or(DEFAULT_BITRATE), svc.pad_len.unwrap_or(DEFAULT_PAD));
+    let mut s = output_id(svc.codec.unwrap_or_default(), svc.bitrate.unwrap_or(DEFAULT_BITRATE), svc.pad_bytes(DEFAULT_BITRATE));
     if let Some(r) = svc.sample_rate {
         s.push_str(&format!("-sr{r}"));
     }
@@ -412,7 +412,7 @@ impl Config {
                 svc.language = svc.language.or(st.language);
                 let codec = svc.codec.unwrap_or_default();
                 let bitrate = svc.bitrate.unwrap_or(DEFAULT_BITRATE);
-                let pad_len = svc.pad_len.unwrap_or(DEFAULT_PAD);
+                let pad_len = svc.pad_bytes(DEFAULT_BITRATE);
                 let mut out_id = service_output_id(svc, &st.id);
                 if carried.get(&(st.id.clone(), out_id.clone())).is_some_and(|n| *n > 1) && texts_differ_by_mux(svc, st) {
                     out_id.push('-');
@@ -476,6 +476,7 @@ impl Config {
                 svc.codec = None;
                 svc.subch_id = None;
                 svc.pad_len = None;
+                svc.pad_kbps = None;
                 svc.external_zmq = None;
                 svc.pad_socket = None;
                 svc.user_apps.clear();
@@ -746,6 +747,7 @@ impl Config {
                         codec: (out.codec != Codec::Auto).then_some(out.codec),
                         subch_id: Some(sub.subch_id),
                         pad_len: (out.pad_len != DEFAULT_PAD).then_some(out.pad_len),
+                        pad_kbps: None,
                         external_zmq: external_zmq.clone(),
                         pad_socket: out.pad_socket.clone(),
                         user_apps: if apps == default_apps { Vec::new() } else { apps },

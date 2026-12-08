@@ -251,6 +251,13 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
             if s.bitrate.is_none() {
                 c.warning(&place, "no bitrate set, 96 kbps is taken");
             }
+            if let Some(k) = s.pad_kbps {
+                if !(1..=64).contains(&k) {
+                    c.error(&place, format!("PAD {k} kbps: 1 to 64 (usual: 4, 8 or 16)"));
+                } else if s.pad_len.is_some() {
+                    c.warning(&place, format!("pad_len and pad_kbps both set: pad_len ({} bytes) is taken", s.pad_len.unwrap_or_default()));
+                }
+            }
             c.variables(&place, s.dls.as_ref(), s.sls.as_ref());
             // a text that names the channel says nothing where the mux has none
             let st = cfg.stations.iter().find(|x| x.id == name);

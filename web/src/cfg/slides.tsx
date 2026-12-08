@@ -12,7 +12,8 @@ import { ColorF, NumF, Row, Seg, SegF, TextF, Toggle, VarsRow } from './ui'
 
 interface Choices {
   notice_looks: { id: string; name: string; about: string }[]
-  looks: { id: string; name: string; about: string }[]
+  /** page: a look made of a web page, edited in the browser */
+  looks: { id: string; name: string; about: string; page?: boolean }[]
   fonts: { id: string; name: string }[]
   icons: string[]
 }
@@ -172,9 +173,23 @@ function LookGallery({ p, station, name, onClose }: { p: Path; station: string; 
             </div>
             <div className="look-opt">
               <b>Own design</b>
-              <div className="hint">Draw the slide layer by layer instead of a look.</div>
-              <a className="btn" href="#slides">
-                Open the designer
+              {c?.looks.find((l) => l.id === cur)?.page ? (
+                <>
+                  <div className="hint">This look is a web page: change its HTML and CSS in the browser, with this station's slide drawn beside it.</div>
+                  <a className="btn" href={`#slides/looks/${cur}/${encodeURIComponent(station)}`} onClick={onClose}>
+                    Edit this look
+                  </a>
+                </>
+              ) : (
+                <>
+                  <div className="hint">A look of your own, made of a web page: started from an example, written in the browser, with this station's slide drawn beside it.</div>
+                  <a className="btn" href={`#slides/looks/new/${encodeURIComponent(station)}`} onClick={onClose}>
+                    Make a look of your own
+                  </a>
+                </>
+              )}
+              <a className="hint-link" href="#slides" onClick={onClose}>
+                or draw it layer by layer
               </a>
             </div>
             <button type="button" className="btn primary look-done" onClick={onClose}>
@@ -256,7 +271,7 @@ export function SlideRows({ p, station, name }: { p: Path; station: string; name
             <TextF p={[...p, 'font_song']} opt ph="/data/title.ttf" />
           </span>
         </Row>
-        <Row label="Largest slide" hint="smaller slides go out faster">
+        <Row label="Largest slide" hint="at most; a slide follows the PAD (4 kbps: JPEG 75 and 12 kB, 8 kbps: 85 and 17 kB, 16 kbps: 90 and 30 kB)">
           <NumF p={[...p, 'max_bytes']} unit="bytes" ph="from the PAD" min={4000} max={50000} />
         </Row>
       </Detail>

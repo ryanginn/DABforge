@@ -86,6 +86,25 @@ and are not held back. A proxy in front has to pass the `Host` it was asked for,
 A station is written once; a mux carries it with a service that names it and sets the bitrate.
 
 ```toml
+[[mux.service]]              # in [[mux]] (below): the station, as this mux carries it
+station = "one"
+bitrate = 128
+protection = "3-A"
+# codec = "aac_lc"           # default auto: HE-AAC v2 up to 48 kbps, HE-AAC v1 up to 80, AAC-LC above
+pad_kbps = 8                 # text and slides (PAD): 4, 8 or 16 kbps, made into bytes per audio
+                             # frame for the codec (AAC-LC 50 frames a second, HE-AAC 25)
+# pad_len = 24               # or bytes per frame (default 40: 16 kbps with AAC-LC, 8 with HE-AAC)
+```
+
+The PAD comes out of the sound: of 128 kbps, about 12 go to error protection and headers, and
+16 kbps of PAD leave AAC-LC some 100 kbps of sound. The web UI shows that sum beside the bitrate.
+A slide gets the JPEG quality and size its PAD carries well, after the clearest broadcasters
+(colour at full resolution, quality 80 to 85, about 17 kB at 9 to 11 kbps of PAD): 4 kbps 75 and
+12 kB, 8 kbps 85 and 17 kB, 16 kbps and more 90 and 30 kB. A slide larger than that comes down in
+quality, not below 65 (it is then larger and slower rather than broken); never larger than the
+station's `max_bytes` (50 kB without one).
+
+```toml
 [[station]]
 id = "one"
 label = "Radio One"

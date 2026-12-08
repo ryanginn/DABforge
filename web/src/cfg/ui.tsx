@@ -395,6 +395,154 @@ export function BitrateSel({ value, mp2, onChange }: { value: number; mp2?: bool
   )
 }
 
+export const DEFAULT_PAD = 40
+
+/** The codec an encoder takes for a bitrate (auto: as odr-audioenc chooses for stereo). */
+export function codecFor(bitrate: number, codec?: string): string {
+  if (codec && codec !== 'auto') return codec
+  return bitrate <= 48 ? 'he_aac_v2' : bitrate <= 80 ? 'he_aac_v1' : 'aac_lc'
+}
+
+const CODEC_NAMES: Record<string, string> = { aac_lc: 'AAC-LC', he_aac_v1: 'HE-AAC v1', he_aac_v2: 'HE-AAC v2', mp2: 'MP2' }
+
+export interface Carriage {
+  /** kbps left for the sound */
+  audio: number
+  /** kbps of the PAD (text and slides) */
+  pad: number
+  /** kbps of error protection and headers (DAB+: Reed-Solomon, superframe header, AU checks) */
+  overhead: number
+  /** audio frames a second, each carrying the PAD */
+  frames: number
+  codec: string
+}
+
+/** What a sub-channel of `bitrate` kbps leaves for the sound: DAB+ loses about a twelfth to
+ *  Reed-Solomon and headers, and every audio frame carries the PAD (AAC-LC 50 frames a second,
+ *  HE-AAC 25, MP2 about 42), so the PAD costs AAC-LC twice what it costs HE-AAC. */
+export function carriage(bitrate: number, codec: string | undefined, pad: number, sampleRate = 48000): Carriage {
+  const c = codecFor(bitrate, codec)
+  if (c === 'mp2') {
+    const frames = 1000 / 24
+    const padK = (pad * 8 * frames) / 1000
+    const head = (4 * 8 * frames) / 1000
+    return { audio: Math.max(0, bitrate - padK - head), pad: padK, overhead: head, frames, codec: c }
+  }
+  // audio frames (AUs) in a superframe of 120 ms
+  const aus = c === 'aac_lc' ? sampleRate / 8000 : sampleRate / 16000
+  const bytes = bitrate * 15
+  const rs = bytes - (bytes * 110) / 120
+  const head = 3 + (aus - 1) * 1.5 + 2 * aus
+  // the PAD goes in a data element of its own in each AU: two bytes more
+  const padB = pad > 0 ? aus * (pad + 2) : 0
+  const k = (b: number) => (b * 8) / 120
+  return { audio: Math.max(0, k(bytes - rs - head - padB)), pad: k(padB), overhead: k(rs + head), frames: aus / 0.12, codec: c }
+}
+
+/** What slides aim at for the rate of the PAD, as the server makes them (after the clearest
+ *  broadcasters): 4 kbps quality 75 and 12 kB, 8 kbps 85 and 17 kB, 16 kbps and more 90 and 30 kB. */
+export function slideAim(padLen: number, frames: number) {
+  const k = (padLen * frames * 8) / 1000
+  const [q, kb] = k <= 8 ? [75 + 2.5 * (k - 4), 12 + 1.25 * (k - 4)] : [85 + 0.625 * (k - 8), 17 + 1.625 * (k - 8)]
+  return { quality: Math.min(90, Math.max(75, Math.round(q))), kb: Math.min(30, Math.max(12, kb)), kbps: k }
+}
+
+/** A line telling what is left for the sound, and the whole sum when pointed at. */
+export function AudioLeft({ bitrate, codec, pad, sampleRate, short }: { bitrate: number; codec?: string; pad?: number; sampleRate?: number; short?: boolean }) {
+  const padLen = pad ?? DEFAULT_PAD
+  const c = carriage(bitrate, codec, padLen, sampleRate)
+  const aim = slideAim(padLen, c.frames)
+  // a slide's bytes in the PAD, less its headers and the share of the radio text
+  const slideS = aim.kbps > 0 ? Math.round((aim.kb * 1000) / (Math.max(0, padLen - 4) * c.frames * 0.8)) : 0
+  const why = [
+    `${bitrate} kbps of the sub-channel:`,
+    `  ${c.overhead.toFixed(1)} kbps error protection and headers`,
+    `  ${c.pad.toFixed(1)} kbps text and slides (PAD ${padLen} bytes x ${Math.round(c.frames)} frames a second)`,
+    `  ${c.audio.toFixed(1)} kbps the sound (${CODEC_NAMES[c.codec] ?? c.codec})`,
+    padLen > 0 ? `Slides at JPEG quality ${aim.quality}, up to about ${Math.round(aim.kb)} kB: one goes out in about ${slideS} s.` : 'No PAD: no text, no slides.',
+  ].join('\n')
+  return (
+    <span className="audio-left" title={why}>
+      <b>{Math.round(c.audio)}</b> kbps of sound{short ? '' : `, ${CODEC_NAMES[c.codec] ?? c.codec}`}
+    </span>
+  )
+}
+
+/** PAD rates offered beside the bitrate, in kbps: made into bytes per audio frame for the codec. */
+const PAD_RATES = [4, 8, 16]
+
+/** Audio frames a second of a codec (resolved), each carrying the PAD. */
+const framesOf = (codec: string, sampleRate = 48000) => (codec === 'mp2' ? sampleRate / 1152 : codec === 'aac_lc' ? sampleRate / 960 : sampleRate / 1920)
+
+/** PAD bytes per audio frame of a station on a mux, as the server makes them: `pad_len`, else
+ *  `pad_kbps` for its codec, else 40. */
+export function padBytes(s: J): number {
+  if (s.pad_len) return s.pad_len
+  if (s.pad_kbps) return Math.min(196, Math.max(8, Math.round((s.pad_kbps * 125) / framesOf(codecFor(s.bitrate ?? 96, s.codec), s.sample_rate))))
+  return DEFAULT_PAD
+}
+
+/** The PAD of a station on a mux: 4, 8 or 16 kbps (bytes for its codec), or bytes set by hand.
+ *  Nothing set (40 bytes) shows as the rate that is the same for its codec. */
+export function PadSel({ s, onChange }: { s: J; onChange: (v: { pad_len?: number; pad_kbps?: number }) => void }) {
+  const frames = framesOf(codecFor(s.bitrate ?? 96, s.codec), s.sample_rate)
+  const kbps = (bytes: number) => Math.round((bytes * frames * 8) / 100) / 10
+  const bytesOf = (k: number) => Math.min(196, Math.max(8, Math.round((k * 125) / frames)))
+  const same = PAD_RATES.find((k) => bytesOf(k) === DEFAULT_PAD)
+  const value = s.pad_len ? `b${s.pad_len}` : s.pad_kbps ? `k${s.pad_kbps}` : same ? `k${same}` : ''
+  return (
+    <select
+      className="pad"
+      value={value}
+      title="Text and slides (PAD), taken from the sound. AAC-LC has 50 audio frames a second, HE-AAC 25: the same bytes cost AAC-LC twice the rate, so the PAD is set as a rate and the bytes follow the codec. Less PAD: more sound, smaller slides."
+      onChange={(e) => {
+        const v = e.target.value
+        onChange(v === '' ? {} : v[0] === 'k' ? { pad_kbps: Number(v.slice(1)) } : { pad_len: Number(v.slice(1)) })
+      }}
+    >
+      {!same && <option value="">PAD {kbps(DEFAULT_PAD)} kbps (40 B)</option>}
+      {PAD_RATES.map((k) => (
+        <option key={k} value={`k${k}`}>
+          PAD {k} kbps
+        </option>
+      ))}
+      {s.pad_kbps && !PAD_RATES.includes(s.pad_kbps) && <option value={`k${s.pad_kbps}`}>PAD {s.pad_kbps} kbps</option>}
+      {s.pad_len && (
+        <option value={`b${s.pad_len}`}>
+          PAD {kbps(s.pad_len)} kbps ({s.pad_len} B)
+        </option>
+      )}
+    </select>
+  )
+}
+
+/** The bitrate of a station on a mux with its PAD under it, and a bar of what the bitrate is
+ *  spent on: the sound, the PAD, error protection and headers. */
+export function RatePad({ s, bitrate, onRate, onPad }: { s: J; bitrate: number; onRate: (n: number) => void; onPad: (v: { pad_len?: number; pad_kbps?: number }) => void }) {
+  const c = carriage(bitrate, s.codec, padBytes(s), s.sample_rate)
+  const pc = (k: number) => `${Math.max(0, (k / bitrate) * 100)}%`
+  return (
+    <div className="ratepad">
+      <div className="ratepad-sel">
+        <BitrateSel value={bitrate} mp2={s.codec === 'mp2'} onChange={onRate} />
+        <PadSel s={s} onChange={onPad} />
+      </div>
+      <div className="cbar" title={`${bitrate} kbps: ${Math.round(c.audio)} sound, ${c.pad.toFixed(1)} text and slides, ${c.overhead.toFixed(1)} error protection and headers`}>
+        <span className="snd" style={{ width: pc(c.audio) }} />
+        <span className="padp" style={{ width: pc(c.pad) }} />
+      </div>
+      <AudioLeft bitrate={bitrate} codec={s.codec} pad={padBytes(s)} sampleRate={s.sample_rate} />
+    </div>
+  )
+}
+
+/** Puts the PAD chosen with `PadSel` into a service of a mux. */
+export function putPad(x: J, v: { pad_len?: number; pad_kbps?: number }) {
+  delete x.pad_len
+  delete x.pad_kbps
+  Object.assign(x, v)
+}
+
 export function ProtSel({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <select className="prot" value={value} onChange={(e) => onChange(e.target.value)}>

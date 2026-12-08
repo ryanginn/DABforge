@@ -805,7 +805,7 @@ async fn test_alert(State(app): State<Arc<App>>, Json(mut a): Json<dabforge_conf
 /// The looks, font pairs and notice icons there are.
 async fn slide_choices() -> Json<serde_json::Value> {
     Json(serde_json::json!({
-        "looks": dabforge_sls::all_looks().iter().map(|(id, name, about)| serde_json::json!({ "id": id, "name": name, "about": about })).collect::<Vec<_>>(),
+        "looks": dabforge_sls::all_looks().iter().map(|(id, name, about)| serde_json::json!({ "id": id, "name": name, "about": about, "page": dabforge_sls::html::page(id).is_some() })).collect::<Vec<_>>(),
         "fonts": dabforge_sls::PAIRS.iter().map(|(id, name, _, _)| serde_json::json!({ "id": id, "name": name })).collect::<Vec<_>>(),
         "icons": dabforge_sls::icons::ICONS,
         "notice_looks": dabforge_sls::NOTICE_LOOKS.iter().map(|(id, name, about)| serde_json::json!({ "id": id, "name": name, "about": about })).collect::<Vec<_>>(),

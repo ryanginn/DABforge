@@ -29,6 +29,7 @@ import {
   svcLabel,
 } from "./model";
 import {
+  AudioLeft,
   BitrateSel,
   Card,
   ChipsF,
@@ -37,6 +38,7 @@ import {
   LinesF,
   NumF,
   OptToggle,
+  PadSel,
   ProtSel,
   Row,
   SecretF,
@@ -45,6 +47,8 @@ import {
   StreamRows,
   TextF,
   TogF,
+  padBytes,
+  putPad,
 } from "./ui";
 import { liveOf } from "./live";
 import { HlsPill, isHls, Meter } from "../ui";
@@ -585,6 +589,21 @@ export function ServicePage({
               apply((c) => void (c.mux[mi].service[si].bitrate = n))
             }
           />
+          <AudioLeft
+            bitrate={s.bitrate ?? 96}
+            codec={s.codec}
+            pad={padBytes(s)}
+            sampleRate={s.sample_rate}
+          />
+        </Row>
+        <Row
+          label="Bytes for text and slides (PAD)"
+          hint="in every audio frame, taken from the sound: AAC-LC has 50 frames a second, HE-AAC 25; fewer bytes send slides slower"
+        >
+          <PadSel
+            s={s}
+            onChange={(v) => apply((c) => putPad(c.mux[mi].service[si], v))}
+          />
         </Row>
         <Row
           label="Protection"
@@ -657,8 +676,8 @@ export function ServicePage({
       </Card>
       <Card title="Encoding">
         <Row
-          label="Bytes for text and slides (PAD)"
-          hint="40 is usual; more sends slides faster and takes from the sound"
+          label="Bytes for text and slides (PAD), any size"
+          hint="6 to 196; the usual sizes are beside the bitrate above"
         >
           <NumF p={[...p, "pad_len"]} unit="bytes" ph="40" min={0} max={196} />
         </Row>

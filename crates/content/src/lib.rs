@@ -96,6 +96,8 @@ pub struct Programme {
     assets: Assets,
     covers: covers::Covers,
     pad: Arc<Mutex<PadEncoder>>,
+    /// audio frames a second, each carrying the PAD: how fast slides go out
+    pad_frames: f32,
     source: Option<Source>,
     pub status: Arc<Mutex<Status>>,
     item: Option<Item>,
@@ -226,6 +228,7 @@ impl Programme {
             assets,
             covers,
             pad,
+            pad_frames: 41.7,
             source,
             status: Arc::default(),
             item: None,
@@ -292,11 +295,19 @@ impl Programme {
             }
             None => dabforge_sls::station(&self.style, &self.assets, "", &self.extra(None)),
         };
-        dabforge_sls::encode_jpeg(&img, self.budget())
+        self.jpeg(&img)
     }
 
-    fn budget(&self) -> usize {
-        self.sls.as_ref().and_then(|s| s.max_bytes).unwrap_or_else(|| dabforge_sls::slide_budget(self.pad.lock().pad_len(), 12.0))
+    /// A slide as it goes out: a JPEG of the quality and size its PAD gives it, no larger than the
+    /// station's limit (50 kB without one).
+    fn jpeg(&self, img: &image::RgbImage) -> Vec<u8> {
+        let aim = dabforge_sls::slide_jpeg(self.pad.lock().pad_len(), self.pad_frames);
+        dabforge_sls::encode_jpeg_at(img, self.sls.as_ref().and_then(|s| s.max_bytes).unwrap_or(50_000), aim)
+    }
+
+    /// How many audio frames a second carry the PAD (AAC-LC 50, HE-AAC 25, MP2 about 42).
+    pub fn pad_frames_per_second(&mut self, frames: f32) {
+        self.pad_frames = frames;
     }
 
     fn prefix(&self) -> String {
@@ -414,7 +425,7 @@ impl Programme {
             }
             None => dabforge_sls::song_with(&self.style, &self.assets, &item.artist, &item.title, cover.as_ref(), &self.extra(Some(item))),
         };
-        Some(dabforge_sls::encode_jpeg(&img, self.budget()))
+        Some(self.jpeg(&img))
     }
 
     pub fn assets(&self) -> &Assets {
@@ -455,7 +466,7 @@ impl Programme {
         let k = (0..all.len()).map(|i| (self.notice_turn + i) % all.len()).find(|i| may(&all[*i]))?;
         self.notice_turn = k + 1;
         let img = dabforge_sls::notice_slide(s, &self.style, &self.assets, &all[k], self.dls.station_text.as_deref().unwrap_or(""));
-        Some((dabforge_sls::encode_jpeg(&img, self.budget()), all[k].hold_s))
+        Some((self.jpeg(&img), all[k].hold_s))
     }
 
     /// Call a few times a second.
@@ -493,7 +504,7 @@ impl Programme {
         // the slide of the silence, instead of the song and the notices while it lasts
         let quiet = self.silence_slide_due();
         if quiet && !self.silence_shown {
-            let slide = self.sls.as_ref().and_then(|s| s.silence()).map(|(title, text)| dabforge_sls::encode_jpeg(&dabforge_sls::silence(&self.style, &self.assets, title, text), self.budget()));
+            let slide = self.sls.as_ref().and_then(|s| s.silence()).map(|(title, text)| self.jpeg(&dabforge_sls::silence(&self.style, &self.assets, title, text)));
             self.set_slide(slide, "silence");
             self.silence_shown = true;
             self.notice_until = None;
@@ -720,7 +731,7 @@ mod dls_tests {
         let slide = p.status.lock().slide.clone().expect("a first slide");
         // the template's plain red, not the look (compared as made: the image crate cannot read back
         // the optimised tables of a slide, see encode_jpeg_plain)
-        let red = dabforge_sls::encode_jpeg(&image::RgbImage::from_pixel(320, 240, image::Rgb([255, 0, 0])), p.budget());
+        let red = p.jpeg(&image::RgbImage::from_pixel(320, 240, image::Rgb([255, 0, 0])));
         assert!(*slide == red, "the station slide is not the template");
     }
 

@@ -27,29 +27,54 @@ pub const H: u32 = 240;
 fn jpeg(img: &RgbImage, quality: u8, optimized: bool) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     let mut enc = jpeg_encoder::Encoder::new(&mut buf, quality);
-    enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_0);
+    // a slide: colour at full resolution (4:4:4), so that coloured words and logos stay sharp (at
+    // half resolution a magenta word on a dark ground smears, at any quality); a JPEG for DABforge
+    // itself (a cover kept): half (4:2:0), the smaller
+    enc.set_sampling_factor(if optimized { jpeg_encoder::SamplingFactor::R_4_4_4 } else { jpeg_encoder::SamplingFactor::R_4_2_0 });
     enc.set_optimized_huffman_tables(optimized);
     enc.encode(img.as_raw(), img.width() as u16, img.height() as u16, jpeg_encoder::ColorType::Rgb).ok()?;
     Some(buf)
 }
 
 /// Baseline JPEG no larger than `max_bytes`, from quality 90 down to 20; the smallest one if nothing
-/// fits. Chroma at half resolution (4:2:0), as slides commonly are: the most common form, which
-/// decoders in hardware take too.
+/// fits. Colour at full resolution (4:4:4), still baseline: some 15 %
+/// larger than one with colour at half resolution, and sharp where a slide has coloured words.
 pub fn encode_jpeg(img: &RgbImage, max_bytes: usize) -> Vec<u8> {
-    encode(img, max_bytes, true)
+    encode(img, max_bytes, true, 90)
 }
+
+/// A slide made for its PAD (see [`slide_jpeg`]): from the quality aimed at down, until it is no
+/// larger than the size aimed at, but not below quality 65: a slide larger than the aim (slower)
+/// rather than a broken one. Below 65 only to stay within `max_bytes`.
+pub fn encode_jpeg_at(img: &RgbImage, max_bytes: usize, aim: SlideJpeg) -> Vec<u8> {
+    let mut smallest: Option<Vec<u8>> = None;
+    let top = aim.quality.clamp(20, 95);
+    for q in std::iter::once(top).chain((20..top).rev().filter(|q| q % 5 == 0)) {
+        let Some(b) = jpeg(img, q, true) else { continue };
+        if b.len() <= aim.bytes.min(max_bytes) || (q <= QUALITY_FLOOR && b.len() <= max_bytes) {
+            return b;
+        }
+        if smallest.as_ref().is_none_or(|s| b.len() < s.len()) {
+            smallest = Some(b);
+        }
+    }
+    smallest.unwrap_or_default()
+}
+
+/// The quality a slide does not go below to meet the size aimed at.
+const QUALITY_FLOOR: u8 = 65;
 
 /// As [`encode_jpeg`], with the standard Huffman tables instead of tables made for the picture: for a
 /// JPEG that DABforge decodes again itself. The JPEG decoder of the `image` crate (zune-jpeg) reads
 /// the optimised tables of `jpeg-encoder` wrongly (green stripes); browsers and receivers read them right.
 pub fn encode_jpeg_plain(img: &RgbImage, max_bytes: usize) -> Vec<u8> {
-    encode(img, max_bytes, false)
+    encode(img, max_bytes, false, 90)
 }
 
-fn encode(img: &RgbImage, max_bytes: usize, optimized: bool) -> Vec<u8> {
+fn encode(img: &RgbImage, max_bytes: usize, optimized: bool, quality: u8) -> Vec<u8> {
     let mut smallest: Option<Vec<u8>> = None;
-    for q in (20..=90).rev().step_by(5) {
+    let top = quality.clamp(20, 95);
+    for q in std::iter::once(top).chain((20..top).rev().filter(|q| q % 5 == 0)) {
         if let Some(b) = jpeg(img, q, optimized) {
             if b.len() <= max_bytes {
                 return b;
@@ -62,11 +87,22 @@ fn encode(img: &RgbImage, max_bytes: usize, optimized: bool) -> Vec<u8> {
     smallest.unwrap_or_default()
 }
 
-/// Byte limit for a slide to go out in about `seconds` with this PAD (bytes per 24 ms superframe AU at
-/// ~42 AUs/s, minus the share of the label), never more than 50 kB.
-pub fn slide_budget(pad_len: usize, seconds: f32) -> usize {
-    let per_s = pad_len.saturating_sub(4) as f32 * 41.7 * 0.8;
-    ((per_s * seconds) as usize).clamp(4_000, 50_000)
+/// What a slide aims at: a JPEG quality and a size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlideJpeg {
+    pub quality: u8,
+    pub bytes: usize,
+}
+
+/// The quality and size of a slide for the rate of its PAD (`pad_len` bytes in each of
+/// `frames_per_s` audio frames: AAC-LC 50 a second, HE-AAC 25, MP2 about 42), after the clearest
+/// broadcasters (colour at full resolution, quality 80 to 85, about 17 kB at 9 to 11 kbps of PAD,
+/// a slide every 13 to 20 s): 4 kbps 75 and 12 kB, 8 kbps 85 and 17 kB, 16 kbps and more 90 and
+/// 30 kB, in between in steps.
+pub fn slide_jpeg(pad_len: usize, frames_per_s: f32) -> SlideJpeg {
+    let k = pad_len as f32 * frames_per_s * 8.0 / 1000.0;
+    let (quality, kb) = if k <= 8.0 { (75.0 + 2.5 * (k - 4.0), 12.0 + 1.25 * (k - 4.0)) } else { (85.0 + 0.625 * (k - 8.0), 17.0 + 1.625 * (k - 8.0)) };
+    SlideJpeg { quality: quality.round().clamp(75.0, 90.0) as u8, bytes: (kb.clamp(12.0, 30.0) * 1000.0) as usize }
 }
 
 /// The slide of a notice as it goes on air: its own picture when it has one (with the words of the
@@ -102,6 +138,22 @@ pub fn load_rgba(bytes: &[u8]) -> Option<image::RgbaImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slide_as_good_as_its_pad() {
+        // the same bytes: AAC-LC (50 frames a second) twice the rate of HE-AAC (25)
+        assert_eq!([10, 20, 40].map(|b| slide_jpeg(b, 50.0).quality), [75, 85, 90]);
+        assert_eq!([10, 20, 40].map(|b| slide_jpeg(b, 50.0).bytes), [12_000, 17_000, 30_000]);
+        assert_eq!(slide_jpeg(40, 25.0), SlideJpeg { quality: 85, bytes: 17_000 });
+        assert_eq!(slide_jpeg(6, 25.0), SlideJpeg { quality: 75, bytes: 12_000 }, "never below");
+        let img = RgbImage::from_fn(320, 240, |x, y| image::Rgb([(x * 7 % 256) as u8, (y * 5 % 256) as u8, ((x * y) % 256) as u8]));
+        let roomy = |quality| SlideJpeg { quality, bytes: 500_000 };
+        assert!(encode_jpeg_at(&img, 500_000, roomy(75)).len() < encode_jpeg_at(&img, 500_000, roomy(90)).len());
+        // over the size aimed at: down to quality 65, not below (unless max_bytes asks)
+        let at65 = jpeg(&img, 65, true).unwrap();
+        assert_eq!(encode_jpeg_at(&img, 500_000, SlideJpeg { quality: 90, bytes: 1_000 }), at65);
+        assert!(encode_jpeg_at(&img, at65.len() - 1, SlideJpeg { quality: 90, bytes: 1_000 }).len() < at65.len());
+    }
 
     #[test]
     fn renders_every_look_within_budget() {

@@ -25,8 +25,12 @@ interface Listing {
 }
 interface Drawn {
   image?: string
+  /** the slide as the page drew it, before the JPEG (PNG) */
+  drawn?: string
   bytes?: number
   max_bytes?: number
+  quality?: number
+  aim_bytes?: number
   ms?: number
   error?: string
   none?: boolean
@@ -93,7 +97,10 @@ function Place({ line, go }: { line: string; go: (path: string, ln: number, col:
 export function LooksEditor({ at }: { at: string[] }) {
   const e = useEditor()
   const cfg = e.orig
-  const look = at[0] ?? ''
+  // #slides/looks/<look>/<station>, or #slides/looks/new/<station>: a new look for that station
+  const making0 = at[0] === 'new'
+  const look = making0 ? '' : (at[0] ?? '')
+  const forStation = at[1] ? decodeURIComponent(at[1]) : ''
   const [list, setList] = useState<Listing | null>(null)
   const [open, setOpen] = useState<Record<string, OpenFile>>({})
   const [tabs, setTabs] = useState<string[]>([])
@@ -106,6 +113,7 @@ export function LooksEditor({ at }: { at: string[] }) {
   const [drawn, setDrawn] = useState<Drawn | null>(null)
   const [lastImage, setLastImage] = useState<string | null>(null)
   const [drawing, setDrawing] = useState(false)
+  const [raw, setRaw] = useState(false)
   const [nonce, setNonce] = useState(0)
   const [redraw, setRedraw] = useState(0)
   const [ready, setReady] = useState(false)
@@ -159,11 +167,16 @@ export function LooksEditor({ at }: { at: string[] }) {
     return () => window.removeEventListener('beforeunload', ask)
   }, [dirty.length])
 
-  // the look of the address, else the first one
+  // the look of the address, else the first one; "new": the form for a new look
   useEffect(() => {
-    if (!list || look || !list.looks.length) return
+    if (!list) return
+    if (making0) {
+      setMaking({ id: forStation ? `${forStation}-look` : '', from: `example:${list.examples?.[1]?.id ?? list.examples?.[0]?.id ?? ''}` })
+      return
+    }
+    if (look || !list.looks.length) return
     location.replace(`#slides/looks/${list.looks[0].id}`)
-  }, [list, look])
+  }, [list, look, making0])
 
   const files = list?.files ?? []
   const fileOf = (path: string) => files.find((f) => f.path === path)
@@ -188,7 +201,8 @@ export function LooksEditor({ at }: { at: string[] }) {
     if (!look || !list) return
     if (fileOf(`${look}/index.html`)) openFile(`${look}/index.html`)
     const st = (cfg?.station ?? []) as J[]
-    setOpts((o) => (o.station && st.some((s) => s.id === o.station) ? o : { ...o, station: (usedBy(cfg, look)[0] ?? st[0])?.id ?? '' }))
+    if (forStation && st.some((s) => s.id === forStation)) setOpts((o) => ({ ...o, station: forStation }))
+    else setOpts((o) => (o.station && st.some((s) => s.id === o.station) ? o : { ...o, station: (usedBy(cfg, look)[0] ?? st[0])?.id ?? '' }))
   }, [look, !!list, !!cfg])
 
   // the file shown in the code editor
@@ -299,7 +313,7 @@ export function LooksEditor({ at }: { at: string[] }) {
       await call('./api/looks/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(making) })
       setMaking(null)
       await reload()
-      location.hash = `#slides/looks/${making.id}`
+      location.hash = `#slides/looks/${making.id}${forStation ? `/${encodeURIComponent(forStation)}` : ''}`
     } catch (err) {
       setMsg({ ok: false, text: `Not made: ${(err as Error).message}` })
     }
@@ -572,11 +586,14 @@ export function LooksEditor({ at }: { at: string[] }) {
             {draft && <span className="pill warn plain">with changes not saved</span>}
             {drawing && <span className="hint">drawing…</span>}
             <span className="grow" />
+            <button type="button" className={'link' + (raw ? ' on' : '')} title="The slide as the page drew it, before the JPEG compression of its PAD" onClick={() => setRaw(!raw)}>
+              {raw ? 'As on air' : 'Before the JPEG'}
+            </button>
             <button type="button" className="link" onClick={() => setRedraw((n) => n + 1)}>
               Draw again
             </button>
           </div>
-          <div className={'looks-shot' + (drawn?.error || drawn?.none ? ' stale' : '')}>{image && <img src={image} alt="" width={480} height={360} />}</div>
+          <div className={'looks-shot' + (drawn?.error || drawn?.none ? ' stale' : '')}>{image && <img src={raw && drawn?.drawn ? drawn.drawn : image} alt="" width={480} height={360} />}</div>
           {drawn?.none && <p className="hint">The page has no slide of this kind (its render returned false): on air the built-in look draws it.</p>}
           {drawn?.error && (
             <div className="looks-error">
@@ -585,7 +602,7 @@ export function LooksEditor({ at }: { at: string[] }) {
           )}
           {drawn?.image && (
             <p className="hint">
-              {drawn.ms} ms, {kb(drawn.bytes ?? 0)} of {kb(drawn.max_bytes ?? 0)} as it goes on air
+              {drawn.ms} ms, {kb(drawn.bytes ?? 0)} as it goes on air: the station's PAD aims at JPEG quality {drawn.quality} and {kb(drawn.aim_bytes ?? 0)}
             </p>
           )}
           <div className="looks-opts">

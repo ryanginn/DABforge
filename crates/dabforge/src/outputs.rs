@@ -131,6 +131,7 @@ pub fn start(cfg: &Config, prev: &[OutputRt], w: &mut crate::runtime::Wiring, la
             let source = src.now_playing.as_ref().map(|np| Source::new(np, push.clone()));
             let mut prog = Programme::new(o.dls.clone(), o.sls.clone(), source, pad.clone());
             prog.text_vars(o.vars.clone());
+            prog.pad_frames_per_second(dabforge_config::frames_per_second(o.codec.resolved(o.bitrate), o.sample_rate) as f32);
             if matches!(src.now_playing, Some(dabforge_config::NowPlaying::Text)) {
                 prog.titles_from_text();
             }

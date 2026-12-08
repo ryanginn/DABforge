@@ -8,7 +8,7 @@ import { getAt, slug, useEd, type J, type Path } from '../cfgkit'
 import { Detail } from '../layout'
 import type { Data } from '../pages'
 import { CHANNELS, FILTERS, cuOf, nextSubch, planOf } from './model'
-import { BitrateSel, Card, ChipsF, ColorF, NumF, OptToggle, ProtSel, Row, Seg, TextF, TogF, Toggle, VarsRow, riskyCarriage } from './ui'
+import { Card, ChipsF, ColorF, NumF, OptToggle, ProtSel, RatePad, Row, Seg, TextF, TogF, Toggle, VarsRow, putPad, riskyCarriage } from './ui'
 
 type Go = (page: string) => void
 
@@ -599,7 +599,7 @@ export function FrequenciesCard({ i, st, go }: { i: number; st: J; go: Go }) {
             </label>
             {s && (
               <span className="set-inline">
-                <BitrateSel value={s.bitrate ?? 96} mp2={s.codec === 'mp2'} onChange={(n) => set([...sp, 'bitrate'], n)} />
+                <RatePad s={s} bitrate={s.bitrate ?? 96} onRate={(n) => set([...sp, 'bitrate'], n)} onPad={(v) => apply((c) => putPad(c.mux[mi].service[si], v))} />
                 <ProtSel value={s.protection ?? '3-A'} onChange={(v) => set([...sp, 'protection'], v)} />
                 <button type="button" className="btn" onClick={() => go(`muxes/${mi}/svc/${si}`)}>
                   More
