@@ -38,7 +38,7 @@ What happens:
    new configuration applies (unless its address is still held by the
    sub-channel it replaces: then when that one has left).
    An audio sub-channel that keeps its name but is defined anew (another
-   bitrate, protection or input) is **handed over**: the old definition stays
+   bitrate, protection, codec (DAB+ or DAB) or input) is **handed over**: the old definition stays
    in the frames up to the change, and the new input starts with the frame
    that follows on what the old one still held (it keeps as many frames as the
    old one had waiting, both carry the same sound encoded twice), at the start
@@ -49,6 +49,10 @@ What happens:
    the new configuration (FIG 0/1, 0/2, 0/3, 0/8) is sent with the C/N flag
    set, beside the current one. When a DAB+ sub-channel is handed over, the
    change falls on the start of one of its superframes (TS 102 563 clause 8).
+   One that shrinks in place is handed over 15 frames before the change: its
+   new, smaller codewords go out in the capacity units it still has, and the
+   FIC tells the new size at the change (EN 300 401 annex D, case e), so that
+   what the time interleaver holds of the old ones still goes out.
 4. 15 frames before the change, the sub-channels that end (removed, or
    redefined without being handed over) leave the ETI and EDI frames, so that what the time interleaver
    still holds of them is transmitted before their capacity units are used

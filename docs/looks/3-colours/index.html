@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Example 3: colours of the station</title>
+  <meta name="description" content="a ground in the colour of the cover or of the station, the song at the bottom">
+  <link rel="stylesheet" href="../_fonts/fonts.css">
+
+  <style>
+    body {
+      margin: 0;
+      width: 320px;
+      height: 240px;
+      overflow: hidden;
+      color: white;
+    }
+
+    /* A thick line in the colour, above the texts. */
+    #bar {
+      position: absolute;
+      left: 22px;
+      top: 118px;
+      width: 46px;
+      height: 6px;
+      border-radius: 3px;
+    }
+
+    #artist {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      top: 134px;
+      font-family: "anton";
+      font-size: 34px;
+      line-height: 40px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #title {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      top: 182px;
+      font-family: "jost-extrabold";
+      font-size: 18px;
+      line-height: 24px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="bar"></div>
+  <div id="artist"></div>
+  <div id="title"></div>
+
+  <script>
+    window.render = (slide) => {
+      if (slide.kind === "notice") {
+        return false;
+      }
+
+      // The colours come as "#rrggbb", or null when there is none:
+      //   colours.accent: the station's own colour      colours.accent2: for the song title
+      //   colours.cover:  the most vivid colour of the cover
+      //   colours.logo:   the most vivid colour of the logo
+      //   colours.from:   where the station wants its colours from: "own", "cover" or "logo"
+      const c = slide.colours;
+      let colour = c.cover || c.accent || c.logo || "#3a6ea5";
+      if (c.from === "own" && c.accent) {
+        colour = c.accent;
+      }
+      if (c.from === "logo" && c.logo) {
+        colour = c.logo;
+      }
+
+      // The ground: from the colour at the top to almost black at the bottom.
+      document.body.style.background = "linear-gradient(170deg, " + colour + " 0%, #0d0f14 80%)";
+      document.querySelector("#bar").style.background = colour;
+      document.querySelector("#title").style.color = c.accent2 || "#dfe3ea";
+
+      document.querySelector("#artist").textContent = slide.artist || slide.title;
+      document.querySelector("#title").textContent = slide.artist ? slide.title : "";
+    };
+  </script>
+</body>
+</html>

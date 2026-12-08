@@ -175,7 +175,7 @@ fn spawn_file_text(path: String, slot: Weak<Mutex<Option<String>>>) {
 }
 
 /// Local time as the slides show it ("14:27", "30.11.2026").
-fn local_clock() -> (String, String) {
+pub fn local_clock() -> (String, String) {
     let tm = local_tm();
     (format!("{:02}:{:02}", tm.tm_hour, tm.tm_min), format!("{:02}.{:02}.{}", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900))
 }

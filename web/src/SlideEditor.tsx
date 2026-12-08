@@ -201,6 +201,12 @@ export function SlideEditor() {
     <section>
       <div className="page-head">
         <h1>Slide editor</h1>
+        <div className="tabs">
+          <a href="#slides" className="on">
+            Templates
+          </a>
+          <a href="#slides/looks">Web pages</a>
+        </div>
         <select value={sel ? label(sel) : ''} onChange={(e) => setSel(outputs.find((o) => label(o) === e.target.value) ?? null)}>
           {outputs.map((o) => (
             <option key={label(o)}>{label(o)}</option>

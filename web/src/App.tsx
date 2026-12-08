@@ -14,6 +14,7 @@ import { Login } from './Login'
 import { Palette } from './Palette'
 import { Events, Overview, Pad, type Data, type EventItem } from './pages'
 import { problemLine, problemsOf } from './problems'
+import { LooksEditor } from './Looks'
 import { SlideEditor } from './SlideEditor'
 import type { MuxStats, OutputView, SourceStats, StateView } from './types'
 
@@ -231,6 +232,16 @@ function Shell({ page, rest, data, version, error, go }: { page: PageId; rest: s
         <a href="#muxes">All muxes</a>
       </>
     ),
+    slides: (
+      <>
+        <a href="#slides" className={page === 'slides' && rest[0] !== 'looks' ? 'on' : ''}>
+          Templates
+        </a>
+        <a href="#slides/looks" className={page === 'slides' && rest[0] === 'looks' ? 'on' : ''}>
+          Looks made of a web page
+        </a>
+      </>
+    ),
     settings: SETTINGS_TABS.map(([k, l]) => (
       <a key={k} href={`#settings/${k}`} className={page === 'settings' && (rest[0] ?? 'logins') === k ? 'on' : ''}>
         {l}
@@ -319,7 +330,7 @@ function Shell({ page, rest, data, version, error, go }: { page: PageId; rest: s
           </div>
         )}
         {page === 'pad' && <Pad d={data} />}
-        {page === 'slides' && <SlideEditor />}
+        {page === 'slides' && (rest[0] === 'looks' ? <LooksEditor at={rest.slice(1)} /> : <SlideEditor />)}
         {page === 'events' && <Events d={data} />}
         {page === 'settings' && <SettingsPage tab={rest[0] ?? ''} go={go} />}
       </main>

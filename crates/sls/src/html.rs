@@ -29,7 +29,9 @@ static RENDERER: OnceLock<Box<Renderer>> = OnceLock::new();
 const LIB: &str = include_str!("../looks/dabforge.js");
 
 /// The folder of the looks; the built-in fonts and the helpers are written into it for the pages.
+/// A relative one is taken from the working folder: the browser is handed whole paths.
 pub fn set_dir(dir: PathBuf) {
+    let dir = if dir.is_absolute() { dir } else { std::env::current_dir().map(|c| c.join(&dir)).unwrap_or(dir) };
     write_fonts(&dir);
     write_if_changed(&dir.join("_lib"), "dabforge.js", LIB.as_bytes());
     let _ = DIR.set(dir);

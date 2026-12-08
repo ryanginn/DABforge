@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Example 5: notices</title>
+  <meta name="description" content="a notice: the headline, the big line with its icon, the rows under it">
+  <link rel="stylesheet" href="../_fonts/fonts.css">
+
+  <style>
+    body {
+      margin: 0;
+      width: 320px;
+      height: 240px;
+      overflow: hidden;
+      background: #202733;
+      color: white;
+      font-family: "poppins-medium";
+    }
+
+    /* Everything of the notice, one under the other. */
+    #notice {
+      position: absolute;
+      left: 20px;
+      right: 20px;
+      top: 18px;
+    }
+
+    #label {
+      font-family: "montserrat-extrabold";
+      font-size: 11px;
+      letter-spacing: 2px;
+    }
+
+    #headline {
+      margin-top: 6px;
+      font-family: "poppins-bold";
+      font-size: 24px;
+      line-height: 28px;
+    }
+
+    #line {
+      margin-top: 4px;
+      font-size: 14px;
+      color: #c8cfdb;
+    }
+
+    /* The big line (a phone number, say) with its icon in front. */
+    #big {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: "poppins-bold";
+      font-size: 30px;
+    }
+
+    #big img {
+      width: 30px;
+      height: 30px;
+    }
+
+    .row {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+    }
+
+    .row img {
+      width: 16px;
+      height: 16px;
+    }
+
+    #footer {
+      position: absolute;
+      left: 20px;
+      bottom: 14px;
+      font-size: 12px;
+      color: #9aa3b2;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="notice">
+    <div id="label"></div>
+    <div id="headline"></div>
+    <div id="line"></div>
+    <div id="big"></div>
+    <div id="rows"></div>
+  </div>
+  <div id="footer"></div>
+
+  <script>
+    // An icon of a notice: slide.icons holds them by name ("phone", "sms", "web", ...), white.
+    function icon(slide, name) {
+      const img = document.createElement("img");
+      img.src = slide.icons[name];
+      return img;
+    }
+
+    window.render = (slide) => {
+      // This look draws notices only: songs are left to the built-in look of the same name.
+      if (slide.kind !== "notice") {
+        return false;
+      }
+
+      // slide.notice: { label, headline, line, big, footer, icon, rows: [{ icon, text, note }] }
+      const n = slide.notice;
+      const colour = slide.colours.notice || slide.colours.accent || "#ffb347";
+
+      document.querySelector("#label").textContent = n.label.toUpperCase();
+      document.querySelector("#label").style.color = colour;
+      document.querySelector("#headline").textContent = n.headline;
+      document.querySelector("#line").textContent = n.line;
+      document.querySelector("#footer").textContent = n.footer;
+
+      const big = document.querySelector("#big");
+      if (n.icon && slide.icons[n.icon]) {
+        big.append(icon(slide, n.icon));
+      }
+      big.append(n.big);
+      big.style.color = colour;
+
+      // More rows, each with its own icon.
+      for (const r of n.rows) {
+        const row = document.createElement("div");
+        row.className = "row";
+        if (r.icon && slide.icons[r.icon]) {
+          row.append(icon(slide, r.icon));
+        }
+        row.append(r.text + (r.note ? "  " + r.note : ""));
+        document.querySelector("#rows").append(row);
+      }
+    };
+  </script>
+</body>
+</html>

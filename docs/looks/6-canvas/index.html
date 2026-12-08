@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Example 6: drawing on a canvas</title>
+  <meta name="description" content="drawn with the helpers of DABforge: the lines at the top, the cover in a corner">
+  <link rel="stylesheet" href="../_fonts/fonts.css">
+  <style>
+    html, body {
+      margin: 0;
+      background: #000;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- The look draws on this canvas, with the helpers of _lib/dabforge.js ("DF", docs/LOOKS.md):
+       they fit text into a width the way the built-in looks do. -->
+  <canvas width="320" height="240"></canvas>
+  <script src="../_lib/dabforge.js"></script>
+
+  <script>
+    // What `slide` holds: docs/LOOKS.md. Returning false leaves a kind of slide to the built-in looks.
+    window.render = async (slide) => {
+      if (slide.kind === "notice") return false;
+      const name = DF.font(slide.fonts.artist, "poppins-bold");
+      const song = DF.font(slide.fonts.song, "poppins-medium");
+      const small = DF.font(slide.fonts.label, "montserrat-extrabold");
+      await DF.fonts(name, song, small);
+      const [cover, logo, wide] = await Promise.all([DF.load(slide.cover), DF.load(slide.logo), DF.load(slide.logo_wide)]);
+      const c = slide.colours;
+      const accent = DF.readable(DF.rgb(c.from === "own" && c.accent) || DF.rgb(c.cover) || DF.rgb(c.logo) || [90, 140, 255]);
+
+      const ctx = DF.slide();
+      DF.rect(ctx, 0, 0, 320, 240, [16, 17, 22]);
+      DF.rect(ctx, 0, 0, 5, 240, accent);
+
+      // the lines at the top, the picture in the lower right corner, the logo in the lower left
+      const main = slide.artist || slide.title;
+      const second = slide.artist ? slide.title : "";
+      const label = slide.kind === "song" && slide.artist ? slide.label : "";
+      let y = 18;
+      if (label) {
+        DF.spaced(ctx, small, 10, 22, y + 10, label.toUpperCase(), accent, 1.5);
+        y += 18;
+      }
+      const a = DF.fit(name, main, 280, 26, 14, 2);
+      for (const l of a.lines) {
+        y += a.size + 4;
+        DF.text(ctx, name, a.size, 22, y - 4, l, [255, 255, 255]);
+      }
+      if (second) {
+        const t = DF.fit(song, second, 280, 15, 10, 1);
+        y += t.size + 6;
+        DF.text(ctx, song, t.size, 22, y - 2, t.lines[0] || "", [200, 204, 214]);
+      }
+      const pic = cover || logo;
+      if (pic) DF.tile(ctx, pic, 320 - 16 - 92, 240 - 14 - 92, 92, 6, false);
+      if (wide) {
+        const lw = DF.fitLogo(wide, 150, 24);
+        ctx.drawImage(lw, 22, 240 - 16 - lw.height);
+      } else if (slide.station) {
+        DF.text(ctx, small, 11, 22, 226, DF.ellipsize(small, 11, slide.station, 170), accent);
+      }
+      return true;
+    };
+  </script>
+</body>
+</html>

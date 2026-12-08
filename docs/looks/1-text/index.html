@@ -1,0 +1,102 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+
+  <!-- The name of the look and what it shows: both are listed in DABforge. -->
+  <title>Example 1: just text</title>
+  <meta name="description" content="the artist and the song in large letters on one colour">
+
+  <!-- The fonts built into DABforge: font-family "anton", "poppins-bold", "oswald-medium", ... -->
+  <link rel="stylesheet" href="../_fonts/fonts.css">
+
+  <style>
+    /* A slide is 320 x 240 pixels. */
+    body {
+      margin: 0;
+      width: 320px;
+      height: 240px;
+      overflow: hidden;
+      background: #1d3557;
+      color: white;
+    }
+
+    /* The texts, one under the other: 20 pixels from the left, the right and the top. */
+    #texts {
+      position: absolute;
+      left: 20px;
+      right: 20px;
+      top: 20px;
+    }
+
+    #label {
+      margin-bottom: 14px;
+      font-family: "montserrat-extrabold";
+      font-size: 12px;
+      letter-spacing: 2px;
+      color: #a8dadc;
+    }
+
+    #artist {
+      font-family: "poppins-bold";
+      font-size: 34px;
+      line-height: 40px;
+      /* at most two lines; a longer name ends with "…" */
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    #title {
+      margin-top: 12px;
+      font-family: "poppins-medium";
+      font-size: 20px;
+      line-height: 26px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="texts">
+    <div id="label"></div>
+    <div id="artist"></div>
+    <div id="title"></div>
+  </div>
+
+  <script>
+    // DABforge calls render(slide) once for every slide, then takes a picture of the page.
+    // What "slide" holds: docs/LOOKS.md, or "What the page gets" under the slide in the editor.
+    window.render = (slide) => {
+      // Notices (phone numbers, SMS...): "false" leaves them to the built-in look.
+      if (slide.kind === "notice") {
+        return false;
+      }
+
+      // A song has an artist and a title. A jingle or a programme has a title only:
+      // then the title is the big line.
+      let big = slide.artist;
+      let small = slide.title;
+      if (big === "") {
+        big = slide.title;
+        small = "";
+      }
+
+      // The station's "now playing" word, above a song only.
+      let label = "";
+      if (slide.kind === "song" && slide.artist !== "") {
+        label = slide.label.toUpperCase();
+      }
+
+      // Put the texts into the places above.
+      document.querySelector("#label").textContent = label;
+      document.querySelector("#artist").textContent = big;
+      document.querySelector("#title").textContent = small;
+    };
+  </script>
+</body>
+</html>

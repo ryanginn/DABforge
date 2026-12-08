@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Example 4: clock and the next song</title>
+  <meta name="description" content="the station's name and the time at the top, the song, the next one at the bottom">
+  <link rel="stylesheet" href="../_fonts/fonts.css">
+
+  <style>
+    body {
+      margin: 0;
+      width: 320px;
+      height: 240px;
+      overflow: hidden;
+      background: #f4f1ea;
+      color: #1c1c1c;
+      font-family: "montserrat-medium";
+    }
+
+    /* The line at the top: the name on the left, the time on the right. */
+    #top {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      top: 14px;
+      display: flex;
+      justify-content: space-between;
+      font-family: "montserrat-extrabold";
+      font-size: 13px;
+      border-bottom: 2px solid #1c1c1c;
+      padding-bottom: 6px;
+    }
+
+    /* The song: the artist, the title under it. */
+    #song {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      top: 56px;
+    }
+
+    #artist {
+      font-family: "playfair-extrabold";
+      font-size: 30px;
+      line-height: 34px;
+      /* at most two lines */
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    #title {
+      margin-top: 8px;
+      font-family: "playfair-medium";
+      font-size: 19px;
+      line-height: 23px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    #next {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      bottom: 14px;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="top">
+    <span id="station"></span>
+    <span id="time"></span>
+  </div>
+  <div id="song">
+    <div id="artist"></div>
+    <div id="title"></div>
+  </div>
+  <div id="next"></div>
+
+  <script>
+    window.render = (slide) => {
+      if (slide.kind === "notice") {
+        return false;
+      }
+
+      document.querySelector("#station").textContent = slide.station;
+
+      // slide.clock: { time: "14:27", date: "30.11.2026" }, or null
+      if (slide.clock) {
+        document.querySelector("#time").textContent = slide.clock.time;
+      }
+
+      document.querySelector("#artist").textContent = slide.artist || slide.title;
+      document.querySelector("#title").textContent = slide.artist ? slide.title : "";
+
+      // slide.next: { artist, title } of the next song, when the playout tells it, or null.
+      // slide.next_label is the station's word for "next".
+      if (slide.next) {
+        document.querySelector("#next").textContent = slide.next_label + ": " + slide.next.artist + " - " + slide.next.title;
+      }
+    };
+  </script>
+</body>
+</html>

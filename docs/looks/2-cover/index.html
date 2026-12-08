@@ -1,0 +1,119 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Example 2: cover and logo</title>
+  <meta name="description" content="the cover on the left, the song beside it, the wide logo at the bottom">
+  <link rel="stylesheet" href="../_fonts/fonts.css">
+
+  <style>
+    body {
+      margin: 0;
+      width: 320px;
+      height: 240px;
+      overflow: hidden;
+      background: #15171c;
+      color: white;
+    }
+
+    /* The cover: a square with rounded corners. */
+    #cover {
+      position: absolute;
+      left: 16px;
+      top: 16px;
+      width: 136px;
+      height: 136px;
+      border-radius: 10px;
+      object-fit: cover;
+    }
+
+    /* The texts on the right of the cover. */
+    #texts {
+      position: absolute;
+      left: 168px;
+      right: 14px;
+      top: 18px;
+    }
+
+    #artist {
+      font-family: "oswald-bold";
+      font-size: 24px;
+      line-height: 28px;
+    }
+
+    #title {
+      margin-top: 6px;
+      font-family: "oswald-medium";
+      font-size: 16px;
+      line-height: 20px;
+      color: #c9ccd6;
+    }
+
+    /* The wide logo of the station, at the bottom left. */
+    #logo {
+      position: absolute;
+      left: 16px;
+      bottom: 18px;
+      max-width: 200px;
+      max-height: 40px;
+    }
+  </style>
+</head>
+
+<body>
+  <img id="cover">
+  <div id="texts">
+    <div id="artist"></div>
+    <div id="title"></div>
+  </div>
+  <img id="logo">
+
+  <script>
+    // A text as large as it fits: its font is made smaller, one pixel at a time, until
+    // the text is no taller than "height" (or the font reaches "smallest").
+    function fit(element, height, smallest) {
+      let size = parseInt(getComputedStyle(element).fontSize);
+      while (element.offsetHeight > height && size > smallest) {
+        size = size - 1;
+        element.style.fontSize = size + "px";
+        element.style.lineHeight = (size + 4) + "px";
+      }
+    }
+
+    window.render = async (slide) => {
+      if (slide.kind === "notice") {
+        return false;
+      }
+
+      // The pictures come as "data:" addresses: they go straight into an <img>.
+      // No cover (an advert, a programme): the station's square logo, else nothing.
+      const cover = document.querySelector("#cover");
+      if (slide.cover) {
+        cover.src = slide.cover;
+      } else if (slide.logo) {
+        cover.src = slide.logo;
+      } else {
+        cover.style.display = "none";
+      }
+
+      const logo = document.querySelector("#logo");
+      if (slide.logo_wide) {
+        logo.src = slide.logo_wide;
+      } else {
+        logo.style.display = "none";
+      }
+
+      document.querySelector("#artist").textContent = slide.artist || slide.title;
+      document.querySelector("#title").textContent = slide.artist ? slide.title : "";
+
+      // Text is measured only once its font is in.
+      await document.fonts.load('24px "oswald-bold"');
+      await document.fonts.load('16px "oswald-medium"');
+
+      // A long name gets smaller, so that it stays beside the cover.
+      fit(document.querySelector("#artist"), 90, 14);
+      fit(document.querySelector("#title"), 44, 11);
+    };
+  </script>
+</body>
+</html>

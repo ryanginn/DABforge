@@ -1134,7 +1134,10 @@ void DabMultiplexer::start_reconfiguration()
             }
             const auto next_it = find_if(r.next->subchannels.begin(), r.next->subchannels.end(),
                     [&](const shared_ptr<DabSubchannel>& n) { return n->uid == sub->uid; });
-            if (next_it != r.next->subchannels.end() and (*next_it)->type == sub->type and
+            // audio in both (DAB+ and DAB alike: a change of codec is handed over too)
+            if (next_it != r.next->subchannels.end() and
+                    ((*next_it)->type == subchannel_type_t::DABAudio or
+                     (*next_it)->type == subchannel_type_t::DABPlusAudio) and
                     (*next_it)->inputUri != sub->inputUri) {
                 r.replaced.emplace_back(sub, *next_it);
             }
@@ -1220,8 +1223,20 @@ void DabMultiplexer::leave_before_reconfiguration()
 
     vec_sp_subchannel staying;
     for (auto& sub : ensemble->subchannels) {
-        const bool handed_over = any_of(m_reconf->replaced.begin(), m_reconf->replaced.end(),
+        const auto rep = find_if(m_reconf->replaced.begin(), m_reconf->replaced.end(),
                 [&](const pair<shared_ptr<DabSubchannel>, shared_ptr<DabSubchannel> >& p) { return p.first == sub; });
+        const bool handed_over = rep != m_reconf->replaced.end();
+        if (handed_over and rep->second->input and sub->input and
+                rep->second->getSizeCu() < sub->getSizeCu() and
+                rep->second->startAddress == sub->startAddress) {
+            /* It shrinks where it is: the new codewords from now on, in the old capacity
+             * units (the FIC tells the old size until the change) */
+            rep->second->input->setFrame(currentFrame, rep->second->type == subchannel_type_t::DABPlusAudio);
+            rep->second->input->takeOver(sub->input->framesWaiting());
+            m_reconf->early.insert(sub->uid);
+            staying.push_back(rep->second);
+            continue;
+        }
         if (m_reconf->leaving.count(sub->uid) and not handed_over) {
             // Its input is closed here, unless the next configuration goes on with it
             const bool goes_on = any_of(m_reconf->next->subchannels.begin(), m_reconf->next->subchannels.end(),
@@ -1258,7 +1273,7 @@ void DabMultiplexer::apply_reconfiguration()
     m_reconf.reset();
 
     for (auto& p : r.replaced) {
-        if (p.first->input and p.second->input) {
+        if (p.first->input and p.second->input and not r.early.count(p.first->uid)) {
             p.second->input->setFrame(currentFrame, p.second->type == subchannel_type_t::DABPlusAudio);
             p.second->input->takeOver(p.first->input->framesWaiting());
         }

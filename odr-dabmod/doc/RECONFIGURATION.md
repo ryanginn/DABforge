@@ -21,9 +21,10 @@ What this ODR-DabMod does with such a frame:
   that codeword is shorter (clause 12, annex D). So:
   - a sub-channel that stays as it was, or only moves, loses nothing;
   - one that grows sends all of its last codewords;
-  - one that shrinks at the change loses the part of its last 15 codewords
-    beyond its new size, unless the multiplexer changed its codewords 15 CIFs
-    before the change, as annex D asks.
+  - one that shrinks keeps its old capacity units for as long as a longer
+    codeword of the last 15 CIFs still has bits to give out: when the
+    multiplexer changes its codewords 15 CIFs before the change, as annex D
+    asks (the ODR-DabMux of this repository does), nothing is lost.
 - A sub-channel that ends is given out for 15 more CIFs with empty codewords
   where it was, as long as no other sub-channel uses those capacity units.
 

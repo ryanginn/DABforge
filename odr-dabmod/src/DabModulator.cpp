@@ -92,6 +92,17 @@ class SpecTimeInterleaver
             }
         }
 
+        /* Bytes the next output needs: the codeword that comes, or a longer one of the last
+         * 15 CIFs that still has bits to give out (a sub-channel that shrank keeps its old
+         * capacity units until they are out, EN 300 401 annex D case e) */
+        size_t needs(size_t len) const
+        {
+            for (size_t i = 0; i < 15; i++) {
+                len = std::max(len, m_history[i].size());
+            }
+            return len;
+        }
+
         /* Whether a codeword of the last 15 CIFs still has bits to give out */
         bool holds_bits() const
         {
@@ -149,11 +160,12 @@ class MscEncoder : public ModInput
 
                 const size_t offset = s.startAddress() * 8;
                 const size_t len = s.framesizeCu() * 8;
-                if (c.punctured.getLength() != len or offset + len > cif_len) {
+                const size_t out_len = c.interleaver->needs(len);
+                if (c.punctured.getLength() != len or offset + out_len > cif_len) {
                     throw std::runtime_error("MscEncoder: sub-channel does not fit in the CIF");
                 }
                 const uint8_t *p = reinterpret_cast<const uint8_t*>(c.punctured.getData());
-                c.interleaver->process(std::vector<uint8_t>(p, p + len), cif + offset, len);
+                c.interleaver->process(std::vector<uint8_t>(p, p + len), cif + offset, out_len);
             }
 
             for (auto it = m_ending.begin(); it != m_ending.end();) {

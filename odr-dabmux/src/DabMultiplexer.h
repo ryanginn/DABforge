@@ -149,6 +149,11 @@ class DabMultiplexer : public RemoteControllable {
              * configuration, whose input then goes on where the old one
              * stopped, at the start of a superframe (TS 102 563 clause 8) */
             std::vector<std::pair<std::shared_ptr<DabSubchannel>, std::shared_ptr<DabSubchannel> > > replaced;
+            /* Of those, the ones that shrink in place: their new codewords begin 15 CIFs
+             * before the change, in the capacity units they still have (EN 300 401 clause 6.5
+             * and annex D case e), so that what the time interleaver holds of the old ones
+             * still goes out */
+            std::set<std::string> early;
         };
         std::optional<Reconfiguration> m_reconf;
         std::atomic<bool> m_reconfigure_requested = false;

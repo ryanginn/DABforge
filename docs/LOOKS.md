@@ -21,8 +21,19 @@ built-in looks; a look of the folder with the name of a built-in look takes its 
 gets it like any other look (`style = "mylook"` in its `[station.sls]`), a notice with
 `look = "mylook"`.
 
-[looks/example/index.html](looks/example/index.html) is a whole look to start from: copy its
-folder into yours.
+## Examples
+
+Six whole looks to start from, the simplest first, each explained line by line. Copy a folder
+into yours, or make a new look from one in the web UI (Slides, Web pages, New).
+
+| | |
+|---|---|
+| [1-text](looks/1-text/index.html) | the artist and the song in large letters on one colour: HTML and CSS, the texts put in by `render` |
+| [2-cover](looks/2-cover/index.html) | the cover and the wide logo as pictures; a long name made smaller until it fits |
+| [3-colours](looks/3-colours/index.html) | the ground in the colour of the cover or of the station (`slide.colours`) |
+| [4-clock](looks/4-clock/index.html) | the station's name, the time and the next song, when there are |
+| [5-notice](looks/5-notice/index.html) | notices only (songs are left to the built-in look): headline, big line, rows with their icons |
+| [6-canvas](looks/6-canvas/index.html) | drawn on a canvas with the helpers below, the way the built-in looks draw |
 
 ## The page
 
@@ -104,6 +115,22 @@ dabforge slide --looks ./looks --style notice:mylook --icon phone \
 
 The page also opens in a desktop browser: call `render({...})` in its console with a slide of
 your own.
+
+## Editing in the browser
+
+The web UI edits the folder of looks itself: Slides, Web pages. On the left the looks and their
+files, the folders the looks share and what DABforge writes (read only); in the middle the file,
+with its colours and its undo; on the right the slide of a station as it would go on air, drawn
+from the files as they stand in the editor, before anything is saved, with what the page wrote to
+its console and an error with its file and line (a click opens it there). Under the slide, *What
+the page gets* shows the `slide` the page was handed.
+
+Save (Ctrl S) writes the file; the stations that show the look draw their next slide with it.
+What a save replaces is kept in the folder's `.history` (the last 30 versions of each file, under
+*Earlier versions*), what is taken away in its `.trash`. Only an admin saves, makes and takes away
+looks. The slides of the editor are drawn by a Chromium of their own, started with the first one
+and closed after three minutes without one: a page that loops or fails while it is being written
+holds up no slide on air.
 
 ## What it needs
 

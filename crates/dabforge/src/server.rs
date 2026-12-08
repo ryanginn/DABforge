@@ -145,7 +145,7 @@ fn check_view(c: &Config) -> CheckView {
 }
 
 /// The config as saved on disk (the editor may have changed it since the start), else the running one.
-fn saved_config(app: &App) -> Config {
+pub(crate) fn saved_config(app: &App) -> Config {
     let run = app.run();
     std::fs::read_to_string(&app.config_path).ok().and_then(|t| Config::from_toml(&t).ok()).unwrap_or_else(|| run.config.clone())
 }
@@ -1199,6 +1199,16 @@ pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
         .route("/spi/{mux}/{file}", get(spi_file))
         .route("/api/alerts/test", axum::routing::post(test_alert))
         .route("/api/slide/starter/{style}", get(starter))
+        // the look editor: the files of the folder of looks, and slides drawn from them unsaved
+        .route("/api/looks", get(crate::looks_edit::list))
+        .route(
+            "/api/looks/file/{*path}",
+            get(crate::looks_edit::get_file).put(crate::looks_edit::put_file).delete(crate::looks_edit::delete_file).layer(axum::extract::DefaultBodyLimit::max(crate::looks_edit::MAX_BYTES + 4096)),
+        )
+        .route("/api/looks/folder/{name}", axum::routing::delete(crate::looks_edit::delete_folder))
+        .route("/api/looks/new", axum::routing::post(crate::looks_edit::new_look))
+        .route("/api/looks/history", get(crate::looks_edit::history))
+        .route("/api/looks/preview", axum::routing::post(crate::looks_edit::preview).layer(axum::extract::DefaultBodyLimit::max(crate::looks_edit::MAX_BYTES)))
         .route("/api/muxes", get(muxes))
         .route("/api/events", get(events))
         .route("/api/config/export", get(export_config))

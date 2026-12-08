@@ -2840,3 +2840,385 @@ textarea.toml {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* ---------- looks made of a web page, edited in the browser ---------- */
+
+.tabs a {
+  color: var(--text-2);
+  padding: 5px 12px;
+  border-radius: 7px;
+  text-decoration: none;
+}
+
+.tabs a.on {
+  background: var(--card-2);
+  color: var(--text);
+}
+
+.looks-grid {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr) 516px;
+  gap: 14px;
+  align-items: start;
+}
+
+.looks-grid > .card {
+  margin-bottom: 0;
+}
+
+.looks-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.looks-side .card-title.sub,
+.looks-preview .card-title.sub {
+  display: block;
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.looks-list,
+.looks-files,
+.looks-console {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.looks-list > li > a {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.looks-list > li > a:hover {
+  background: var(--card-2);
+}
+
+.looks-list > li.on > a {
+  background: var(--accent-soft);
+}
+
+.looks-list .hint {
+  font-size: 12px;
+}
+
+.looks-files {
+  margin: 2px 0 6px 8px;
+}
+
+.looks-files button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.looks-files button:hover {
+  background: var(--card-2);
+}
+
+.looks-files li.on button {
+  background: var(--card-2);
+  color: var(--text);
+}
+
+.looks-files .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font);
+  font-size: 12px;
+}
+
+.looks-files .sz,
+.looks-files .ro {
+  color: var(--muted);
+  font-size: 11px;
+  flex: none;
+}
+
+.looks-page .dirty {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.looks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.looks-actions .link,
+.looks-head .link,
+.looks-bar .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.link.danger {
+  color: var(--bad);
+}
+
+.link.danger:hover {
+  background: var(--bad-soft);
+}
+
+.looks-new {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.looks-code {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--top-h) - 120px);
+  min-height: 420px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.looks-tabs {
+  display: flex;
+  overflow-x: auto;
+  background: var(--side);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.ltab {
+  display: inline-flex;
+  align-items: center;
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.ltab button {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-family: var(--mono-font);
+  font-size: 12px;
+  padding: 9px 4px 9px 12px;
+  cursor: pointer;
+}
+
+.ltab button.x {
+  padding: 9px 8px 9px 4px;
+}
+
+.ltab.on {
+  background: var(--card);
+}
+
+.ltab.on button {
+  color: var(--text);
+}
+
+.looks-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.looks-bar .button {
+  padding: 5px 12px;
+}
+
+.looks-bar select {
+  padding: 5px 8px;
+  max-width: 260px;
+}
+
+.looks-bar .hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.looks-host {
+  flex: 1;
+  min-height: 0;
+}
+
+.looks-img {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: repeating-conic-gradient(#20252f 0% 25%, #1a1e27 0% 50%) 50% / 20px 20px;
+}
+
+.looks-img img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.looks-empty {
+  padding: 18px;
+}
+
+.looks-shot {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--line);
+}
+
+.looks-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.looks-shot.stale img {
+  opacity: 0.35;
+  filter: grayscale(0.6);
+}
+
+.looks-error {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.looks-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.looks-opts label {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.looks-opts label.check {
+  display: flex;
+}
+
+.looks-opts .tabs {
+  align-self: flex-start;
+}
+
+.looks-console {
+  max-height: 220px;
+  overflow: auto;
+  font-family: var(--mono-font);
+  font-size: 12px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.looks-console li {
+  padding: 2px 0;
+  word-break: break-word;
+  color: var(--text-2);
+}
+
+.looks-console li.err {
+  color: var(--bad);
+}
+
+.looks-console li.warn {
+  color: var(--warn);
+}
+
+.looks-error .link,
+.looks-console .link {
+  padding: 0 3px;
+  font-size: 12px;
+}
+
+@media (max-width: 1500px) {
+  .looks-grid {
+    grid-template-columns: 210px minmax(0, 1fr) 354px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .looks-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.looks-data {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.looks-data summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.looks-data pre {
+  max-height: 320px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.looks-new .hint {
+  font-size: 12px;
+}
