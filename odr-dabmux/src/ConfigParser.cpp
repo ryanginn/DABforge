@@ -515,6 +515,7 @@ static void parse_general(ptree& pt,
     }
 
     ensemble->international_table = pt_ensemble.get("international-table", ensemble->international_table);
+    ensemble->fig0_9_carousel = pt_ensemble.get("fig0-9-carousel", false);
 
     bool reconfig_counter_is_hash = false;
     try {

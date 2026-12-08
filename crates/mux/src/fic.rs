@@ -35,6 +35,8 @@ struct Job {
 
 pub struct Fic {
     jobs: Vec<Job>,
+    /// FIG 0/9 sent so far: which part of the experimental carousel comes next
+    fig0_9_turn: u64,
 }
 
 /// A reconfiguration being announced (EN 300 401 clause 6.5).
@@ -53,7 +55,10 @@ fn crc16(data: &[u8]) -> u16 {
 impl Fic {
     pub fn new() -> Self {
         let job = |kind, ms| Job { kind, period: Duration::from_millis(ms), next: Duration::ZERO, queue: VecDeque::new() };
-        Self { jobs: vec![job(Kind::Mci, 96), job(Kind::NextMci, 480), job(Kind::Labels, 1000), job(Kind::Apps, 1000), job(Kind::Info, 1000), job(Kind::Time, 1000), job(Kind::Links, 4_000)] }
+        Self {
+            jobs: vec![job(Kind::Mci, 96), job(Kind::NextMci, 480), job(Kind::Labels, 1000), job(Kind::Apps, 1000), job(Kind::Info, 1000), job(Kind::Time, 1000), job(Kind::Links, 4_000)],
+            fig0_9_turn: 0,
+        }
     }
 
     /// Drops what is queued: the FIGs of a configuration that just ended must not go out.
@@ -64,13 +69,13 @@ impl Fic {
         }
     }
 
-    fn generate(kind: Kind, p: &Plan, next: Option<&Plan>, unix_ms: u64) -> Vec<Vec<u8>> {
+    fn generate(kind: Kind, p: &Plan, next: Option<&Plan>, unix_ms: u64, turn: u64) -> Vec<Vec<u8>> {
         match kind {
             Kind::Mci => fig::mci(p, false),
             Kind::NextMci => next.map(|n| fig::mci(n, true)).unwrap_or_default(),
             Kind::Labels => fig::fig1_all(p),
             Kind::Apps => [fig::fig0_13(p), fig::fig0_14(p), fig::fig0_18(p)].concat(),
-            Kind::Info => [vec![fig::fig0_9(p)], fig::fig0_17(p), fig::fig0_5(p)].concat(),
+            Kind::Info => [vec![fig::fig0_9(p, turn)], fig::fig0_17(p), fig::fig0_5(p)].concat(),
             Kind::Time => vec![fig::fig0_10(unix_ms / 1000, (unix_ms % 1000) as u16)],
             Kind::Links => [fig::fig0_6(p), fig::fig0_21(p), fig::fig0_24(p)].concat(),
         }
@@ -93,13 +98,18 @@ impl Fic {
             }
         }
         // start the jobs that are due
+        let mut turn = self.fig0_9_turn;
         for j in &mut self.jobs {
             if j.queue.is_empty() && now >= j.next {
                 // a FIG that fits no FIB would block the job for ever
-                j.queue = Self::generate(j.kind, p, reconf.map(|r| r.next), unix_ms).into_iter().filter(|f| f.len() <= FIB_DATA).collect();
+                j.queue = Self::generate(j.kind, p, reconf.map(|r| r.next), unix_ms, turn).into_iter().filter(|f| f.len() <= FIB_DATA).collect();
                 j.next = now + j.period;
+                if j.kind == Kind::Info {
+                    turn += 1;
+                }
             }
         }
+        self.fig0_9_turn = turn;
         // The most overdue first, against each job's own period (ties: the MCI, then the others in
         // order). The MCI of a full multiplex takes most of the FIC, and as the most urgent job it
         // started again as soon as it was out: a 21-station multiplex sent nothing but FIG 0/0 to 0/8,

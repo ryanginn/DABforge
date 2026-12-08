@@ -110,6 +110,10 @@ id = "one"
 label = "Radio One"
 short_label = "One"
 sid = "0x4001"
+# ecc = "0xE0"               # a station of another country than its muxes: its Extended Country
+                             # Code (FIG 0/9 and the guide name it; the country is this with the
+                             # first digit of the SId). FIG 0/9 has room for 6 to 9 such stations
+                             # per mux (`dabforge check` names those beyond)
 pty = 10
 inputs = ["https://stream.example/one"]   # main stream first, then backups: MP3, AAC (ADTS) or
                                           # FLAC (bare or in Ogg, e.g. a lossless feed from Icecast)
@@ -209,6 +213,10 @@ label = "My Mux"             # 16 characters
 short_label = "MyMux"        # 8, made of characters of the label, in order
 local_time_offset = "auto"   # or "+1"
 alarm = false                # alarm announcements possible (FIG 0/0 flag, cluster 0xFF)
+# fig0_9_carousel = true     # experimental, not in EN 300 401: the countries (ECC) of all stations of
+                             # other countries in FIG 0/9 sent in turn, not only the 6 to 9 that fit
+                             # one. Not tested on radios: checked only with MagicDAB and libdabsdr
+                             # (the library of AbracaDABra), which gather the parts
 tist = false                 # time stamps (TIST) for a single-frequency network
 tist_offset_ms = 0           # time stamp = frame time + this
 tai_utc_s = 37               # TAI - UTC for the time stamps: given, so the mux starts without the

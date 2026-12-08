@@ -162,6 +162,10 @@ pub fn mux_conf(m: &Mux, run: &Run) -> Result<String, String> {
     w.kv("label", q(&m.label));
     w.kv("shortlabel", q(&m.short_label));
     w.kv("local-time-offset", q(m.local_time_offset.as_deref().filter(|v| !v.trim().is_empty()).unwrap_or("auto")));
+    if m.fig0_9_carousel {
+        // experimental (odr-dabmux/ of DABforge): every station's country, FIG 0/9 in turns
+        w.kv("fig0-9-carousel", true);
+    }
     if let Some(n) = run.reconfig_counter {
         // ODR-DabMux takes it at the start and adds one at every reconfiguration it makes
         w.kv("reconfig-counter", n % 1024);
@@ -204,6 +208,10 @@ pub fn mux_conf(m: &Mux, run: &Run) -> Result<String, String> {
     for s in &m.services {
         w.open(&service_uid(&s.id));
         w.kv("id", hex(s.sid.0));
+        // a station of another country: its ECC, in FIG 0/9
+        if let Some(ecc) = s.ecc.filter(|e| e.0 != 0 && e.0 != m.ecc.0) {
+            w.kv("ecc", hex(ecc.0));
+        }
         w.kv("label", q(&s.label));
         if !s.short_label.is_empty() {
             w.kv("shortlabel", q(&s.short_label));

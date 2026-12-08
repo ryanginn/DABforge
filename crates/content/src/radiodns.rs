@@ -172,14 +172,14 @@ fn fetch_logo(agent: &ureq::Agent, url: &str, w: u32, h: u32) -> Option<Vec<u8>>
     Some(out)
 }
 
-fn gcc(doc: &SpiDoc, sid: u32) -> String {
+fn gcc(ecc: u8, sid: u32) -> String {
     let nibble = if sid > 0xFFFF { (sid >> 20) & 0xF } else { (sid >> 12) & 0xF };
-    format!("{nibble:x}{:02x}", doc.ecc)
+    format!("{nibble:x}{ecc:02x}")
 }
 
 /// Looks one service up; None when it publishes nothing that could be found.
 fn lookup_one(doc: &SpiDoc, s: &SpiService) -> Option<Published> {
-    let g = gcc(doc, s.sid);
+    let g = gcc(s.ecc.unwrap_or(doc.ecc), s.sid);
     let sid = if s.sid > 0xFFFF { format!("{:08x}", s.sid) } else { format!("{:04x}", s.sid) };
     let bearer = format!("dab:{g}.{:04x}.{sid}.{}", doc.eid, s.scids);
     let fqdn = query(&format!("{}.{sid}.{:04x}.{g}.dab.radiodns.org", s.scids, doc.eid), TYPE_CNAME).into_iter().next()?.0;
@@ -229,7 +229,7 @@ fn cache() -> &'static Cache {
 pub fn lookup(doc: &SpiDoc) -> HashMap<u32, Published> {
     let mut out = HashMap::new();
     for s in &doc.services {
-        let key = format!("{:02x}.{:04x}.{:x}.{}", doc.ecc, doc.eid, s.sid, s.scids);
+        let key = format!("{:02x}.{:04x}.{:x}.{}", s.ecc.unwrap_or(doc.ecc), doc.eid, s.sid, s.scids);
         let cached = cache().lock().ok().and_then(|c| c.get(&key).filter(|(at, _)| at.elapsed() < Duration::from_secs(600)).map(|(_, p)| p.clone()));
         let found = match cached {
             Some(p) => p,

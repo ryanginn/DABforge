@@ -27,6 +27,7 @@
 #include "fig/FIG0_9.h"
 #include "utils.h"
 #include <map>
+#include <sstream>
 
 using namespace std;
 
@@ -98,18 +99,55 @@ FillStatus FIG0_9::fill(uint8_t *buf, size_t max_size)
             }
         }
 
-        // Max length of extended field is 25 bytes
-        size_t subfield_required = 0;
+        // Max length of extended field is 25 bytes (EN 300 401 clause 8.1.3.2). The sub-fields
+        // that fit go out; the services of those that do not are left out, and radios take them
+        // as of the ensemble's country. (Sending none of it is no answer: FIG 0/9 then did not go
+        // out at all, and the whole ensemble lost its ECC and its LTO.)
+        size_t subfield_used = 0;
+        decltype(m_extended_fields) fitting;
+        std::stringstream left_out;
+        if (ensemble->fig0_9_carousel) {
+            // experimental: every sub-field goes out, in parts of at most 25 bytes, one part
+            // per FIG 0/9 (each with the ensemble's ECC and LTO)
+            m_parts.clear();
+            size_t used = 0;
+            for (const auto& ef : m_extended_fields) {
+                if (m_parts.empty() or used + ef.required_bytes() > 25) {
+                    m_parts.emplace_back();
+                    used = 0;
+                }
+                m_parts.back().push_back(ef);
+                used += ef.required_bytes();
+            }
+            if (m_parts.size() > 1) {
+                etiLog.level(warn) << "FIG 0/9 carousel (not in EN 300 401): " << m_parts.size() <<
+                    " parts of the extended field, sent in turn";
+            }
+        }
         for (const auto& ef : m_extended_fields) {
-            subfield_required += ef.required_bytes();
+            if (subfield_used + ef.required_bytes() <= 25) {
+                subfield_used += ef.required_bytes();
+                fitting.push_back(ef);
+            }
+            else {
+                for (auto sid : ef.sids) {
+                    left_out << " 0x" << hex << sid << " (ECC 0x" << (int)ef.ecc << ")" << dec;
+                }
+            }
         }
+        if (not left_out.str().empty() and not (ensemble->fig0_9_carousel and m_parts.size() > 1)) {
+            etiLog.level(warn) << "FIG 0/9: its extended field holds 25 bytes; these services go out "
+                "as of the ensemble's country:" << left_out.str();
+        }
+        m_extended_fields = fitting;
+    }
 
-        if (subfield_required > 25) {
-            etiLog.level(error) << "Cannot transmit FIG 0/9: too many services with different ECC";
-        }
+    if (ensemble->fig0_9_carousel and m_parts.size() > 1) {
+        m_extended_fields = m_parts[m_next_part];
+    }
 
 #if 0
-        for (const auto& ef : m_extended_fields) {
+    for (const auto& ef : m_extended_fields) {
             stringstream ss;
             ss << "FIG0_9 Ext ECC 0x" << hex << (int)ef.ecc << dec << ":";
 
@@ -118,9 +156,8 @@ FillStatus FIG0_9::fill(uint8_t *buf, size_t max_size)
             }
             ss << ".";
             etiLog.level(debug) << ss.str();
-        }
-#endif
     }
+#endif
 
     // Transmitting a FIG0/9 without any extended field was the CEI in EN 300 401 v1.
     // It went away in v2, and I interpret this that it is impossible to transmit
@@ -195,6 +232,9 @@ FillStatus FIG0_9::fill(uint8_t *buf, size_t max_size)
 
     fs.num_bytes_written = max_size - remaining;
     fs.complete_fig_transmitted = true;
+    if (ensemble->fig0_9_carousel and m_parts.size() > 1) {
+        m_next_part = (m_next_part + 1) % m_parts.size();
+    }
     return fs;
 }
 

@@ -650,3 +650,62 @@ fn a_sub_channel_that_only_moves_keeps_its_input() {
         }
     }
 }
+
+#[test]
+fn fig_0_9_names_the_country_of_stations_of_other_countries() {
+    let mut m = Config::from_toml(CFG).unwrap().muxes.remove(0);
+    let ens = m.ecc.0 as u8;
+    let foreign = if ens == 0xE0 { 0xE1 } else { 0xE0 };
+    // the first service of another country, the rest of the ensemble's
+    m.services[0].ecc = Some(dabforge_config::Hex(u32::from(foreign)));
+    let p = plan(&m).unwrap();
+    let f = crate::fig::fig0_9(&p, 0);
+    // header 2 bytes, then ext flag + LTO, ECC, table, and one sub-field: 1 service, its ECC, its SId
+    assert_eq!(f[0] & 0x1F, 4 + 4, "length of the data field");
+    assert_eq!(f[2] & 0x80, 0x80, "the extended field is there");
+    assert_eq!((f[3], f[5] >> 6, f[6]), (ens, 1, foreign));
+    assert_eq!(u16::from_be_bytes([f[7], f[8]]) as u32, p.services[0].sid);
+    // none of another country: no extended field
+    m.services[0].ecc = None;
+    let f = crate::fig::fig0_9(&plan(&m).unwrap(), 0);
+    assert_eq!((f[0] & 0x1F, f[2] & 0x80), (4, 0));
+}
+
+#[test]
+fn the_experimental_carousel_sends_every_country_in_turn() {
+    let m = Config::from_toml(CFG).unwrap().muxes.remove(0);
+    let mut p = plan(&m).unwrap();
+    let ens = p.ecc;
+    let foreign: u8 = if ens == 0xE0 { 0xE1 } else { 0xE0 };
+    // twelve programme services of another country: nine fit one FIG 0/9
+    let first = p.services.iter().find(|s| !s.data).cloned().expect("a programme service");
+    p.services = (0..12u32)
+        .map(|i| {
+            let mut s = first.clone();
+            s.sid = 0x7000 + i;
+            s.ecc = Some(foreign);
+            s
+        })
+        .collect();
+    let sids_of = |f: &[u8]| -> Vec<u16> {
+        let mut out = Vec::new();
+        let mut q = 5;
+        while q + 2 <= f.len() {
+            let n = (f[q] >> 6) as usize;
+            q += 2;
+            for k in 0..n {
+                out.push(u16::from_be_bytes([f[q + 2 * k], f[q + 2 * k + 1]]));
+            }
+            q += 2 * n;
+        }
+        out
+    };
+    // standard: the same nine every time
+    assert_eq!(sids_of(&crate::fig::fig0_9(&p, 0)).len(), 9);
+    assert_eq!(sids_of(&crate::fig::fig0_9(&p, 1)), sids_of(&crate::fig::fig0_9(&p, 0)));
+    // carousel: nine, then the other three, each FIG 0/9 with the ensemble's ECC
+    p.fig0_9_carousel = true;
+    let (a, b) = (crate::fig::fig0_9(&p, 0), crate::fig::fig0_9(&p, 1));
+    assert_eq!((sids_of(&a).len(), sids_of(&b).len(), a[3], b[3]), (9, 3, ens, ens));
+    assert_eq!(sids_of(&crate::fig::fig0_9(&p, 2)), sids_of(&a));
+}

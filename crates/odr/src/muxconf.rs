@@ -82,10 +82,11 @@ pub fn import_mux(text: &str, mux_id: &str, notes: &mut Vec<String>) -> Result<M
     if let Some(services) = root.child("services") {
         for s in &services.children {
             let place = format!("service {}", s.key);
-            note_unknown(s, &["id", "label", "shortlabel", "pty", "language"], &place, notes);
+            note_unknown(s, &["id", "ecc", "label", "shortlabel", "pty", "language"], &place, notes);
             mux.services.push(Service {
                 id: strip(&s.key, "srv-"),
                 sid: Hex(need(s, "id", &place)?),
+                ecc: num(s, "ecc", &place)?.map(Hex).filter(|e| e.0 != 0 && e.0 != ecc),
                 label: s.get("label").unwrap_or("").to_string(),
                 short_label: s.get("shortlabel").unwrap_or("").to_string(),
                 pty: num(s, "pty", &place)?.map(|v| v as u8),

@@ -319,6 +319,37 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
         if m.ecc.0 > 0xFF {
             c.error(&place, format!("ECC {} must be one byte", m.ecc));
         }
+        // stations of other countries: their ECC goes in FIG 0/9, whose extended field holds 25 bytes
+        for s in m.services.iter().filter(|s| s.ecc.is_some_and(|e| e.0 > 0xFF)) {
+            c.error(&format!("{place} / service {}", s.id), format!("ECC {} must be one byte", s.ecc.unwrap_or_default()));
+        }
+        // the stations as written (lowered, those beyond the room go as of the mux's country)
+        if let Some(wm) = written.muxes.iter().find(|x| x.id == m.id) {
+            let foreign = written.foreign_of(wm);
+            let pairs: Vec<(u8, u16)> = foreign.iter().map(|(e, s, _)| (*e, *s)).collect();
+            let (_, left) = crate::fig0_9_subfields(m.ecc.0 as u8, &pairs);
+            let parts = crate::fig0_9_parts(m.ecc.0 as u8, &pairs).len();
+            if m.fig0_9_carousel && parts > 1 {
+                c.warning(
+                    &place,
+                    format!(
+                        "FIG 0/9 carousel (experimental, not in EN 300 401): the countries of {} stations of other countries in {parts} FIG 0/9 in turn; not tested on radios, checked only with MagicDAB and libdabsdr",
+                        foreign.len()
+                    ),
+                );
+            } else if !left.is_empty() {
+                let names: Vec<String> = left.iter().filter_map(|(e, sid)| foreign.iter().find(|f| f.1 == *sid).map(|f| format!("{} ({e:02X})", f.2))).collect();
+                c.warning(
+                    &place,
+                    format!(
+                        "{} stations of other countries: FIG 0/9 has room for the country of {} of them; radios take {} as of the mux's country (fewer countries, or stations of one country, fit more)",
+                        foreign.len(),
+                        foreign.len() - left.len(),
+                        names.join(", ")
+                    ),
+                );
+            }
+        }
         c.labels(&place, &m.label, &m.short_label);
         // only muxes DABforge runs bind their ports
         if m.active {

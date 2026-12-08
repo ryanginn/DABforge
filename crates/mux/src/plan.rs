@@ -77,6 +77,8 @@ pub struct PlanService {
     pub short_label: String,
     pub pty: Option<u8>,
     pub language: Option<u8>,
+    /// its ECC when not the ensemble's (a station of another country, FIG 0/9)
+    pub ecc: Option<u8>,
     pub comps: Vec<PlanComp>,
 }
 
@@ -109,6 +111,8 @@ pub struct Plan {
     /// FIG 0/18: (SId, ASu flags, clusters)
     pub ann_support: Vec<(u32, u16, Vec<u8>)>,
     pub alarm: bool,
+    /// FIG 0/9 in turns with every station's country (experimental)
+    pub fig0_9_carousel: bool,
 }
 
 /// Announcement type to its bit in ASu / ASw (EN 300 401 table 14).
@@ -271,7 +275,8 @@ pub fn plan_after(m: &Mux, prev: Option<&Plan>) -> Result<(Plan, bool), String> 
                 kind,
             });
         }
-        services.push(PlanService { sid: s.sid.0, data: data_service && s.sid.0 > 0xFFFF, label: s.label.clone(), short_label: s.short_label.clone(), pty: s.pty, language: s.language, comps });
+        let ecc = s.ecc.map(|e| e.0 as u8).filter(|e| *e != 0 && u32::from(*e) != m.ecc.0);
+        services.push(PlanService { sid: s.sid.0, data: data_service && s.sid.0 > 0xFFFF, label: s.label.clone(), short_label: s.short_label.clone(), pty: s.pty, language: s.language, ecc, comps });
     }
     let mut linkage = Vec::new();
     for l in &m.linkage_sets {
@@ -330,6 +335,7 @@ pub fn plan_after(m: &Mux, prev: Option<&Plan>) -> Result<(Plan, bool), String> 
     let plan = Plan {
         ann_support,
         alarm: m.alarm,
+        fig0_9_carousel: m.fig0_9_carousel,
         eid: m.eid.0 as u16,
         ecc: m.ecc.0 as u8,
         label: m.label.clone(),

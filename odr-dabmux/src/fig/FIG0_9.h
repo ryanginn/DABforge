@@ -28,6 +28,8 @@
 #include <cstdint>
 #include <list>
 #include "fig/FIG.h"
+#include <list>
+#include <vector>
 
 namespace FIC {
 
@@ -57,6 +59,9 @@ class FIG0_9 : public IFIG
             }
         };
         std::list<FIG0_9_Extended_Field> m_extended_fields;
+        // with fig0-9-carousel: the extended fields in parts of at most 25 bytes, sent in turn
+        std::vector<std::list<FIG0_9_Extended_Field> > m_parts;
+        size_t m_next_part = 0;
 
 };
 

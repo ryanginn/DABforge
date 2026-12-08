@@ -178,9 +178,9 @@ fn xml_escape(s: &str) -> String {
 }
 
 /// Country nibble of the SId with the ECC, as bearers write it ("4e1").
-fn gcc(doc: &SpiDoc, sid: u32) -> String {
+fn gcc(ecc: u8, sid: u32) -> String {
     let nibble = if sid > 0xFFFF { (sid >> 20) & 0xF } else { (sid >> 12) & 0xF };
-    format!("{nibble:x}{:02x}", doc.ecc)
+    format!("{nibble:x}{ecc:02x}")
 }
 
 fn sid_text(sid: u32) -> String {
@@ -300,13 +300,13 @@ pub fn si_xml(doc: &SpiDoc, logos: &[Logo], version: u16, created_unix: u64, on_
             let dims = if kind == "logo_unrestricted" { format!(" mimeValue=\"image/png\" width=\"{}\" height=\"{}\"", l.width, l.height) } else { String::new() };
             x.push_str(&format!("      <mediaDescription>\n        <multimedia url=\"{}\" type=\"{kind}\"{dims}/>\n      </mediaDescription>\n", xml_escape(&l.name)));
         }
-        x.push_str(&format!("      <bearer id=\"dab:{}.{:04x}.{}.{}\" cost=\"20\" mimeValue=\"audio/aacp\"/>\n", gcc(doc, s.sid), doc.eid, sid_text(s.sid), s.scids));
+        x.push_str(&format!("      <bearer id=\"dab:{}.{:04x}.{}.{}\" cost=\"20\" mimeValue=\"audio/aacp\"/>\n", gcc(s.ecc.unwrap_or(doc.ecc), s.sid), doc.eid, sid_text(s.sid), s.scids));
         for (ecc, eid, sid) in &s.dab {
             let nibble = if *sid > 0xFFFF { (sid >> 20) & 0xF } else { (sid >> 12) & 0xF };
             x.push_str(&format!("      <bearer id=\"dab:{nibble:x}{ecc:02x}.{eid:04x}.{}.0\" cost=\"25\" mimeValue=\"audio/aacp\"/>\n", sid_text(*sid)));
         }
         for (pi, mhz) in &s.fm {
-            x.push_str(&format!("      <bearer id=\"fm:{}.{pi:04x}.{:05}\" cost=\"30\"/>\n", gcc(doc, s.sid), (mhz * 100.0).round() as u32));
+            x.push_str(&format!("      <bearer id=\"fm:{}.{pi:04x}.{:05}\" cost=\"30\"/>\n", gcc(s.ecc.unwrap_or(doc.ecc), s.sid), (mhz * 100.0).round() as u32));
         }
         for url in &s.streams {
             x.push_str(&format!("      <bearer id=\"{}\" cost=\"40\"/>\n", xml_escape(url)));
@@ -371,7 +371,7 @@ fn service_binary(doc: &SpiDoc, s: &SpiService, logos: &[Logo]) -> Vec<u8> {
     // the station on this mux as a serviceID (0x29) and nothing more, as broadcasters send it
     // whose logos a car radio shows: its tuner chip knows no bearer element (0x2D) and showed no
     // logo while there were any. The other muxes of a station are in the document on the web.
-    b.extend(tlv(0x29, &tlv(0x80, &bearer_id(doc.ecc, doc.eid, s.sid, s.scids))));
+    b.extend(tlv(0x29, &tlv(0x80, &bearer_id(s.ecc.unwrap_or(doc.ecc), doc.eid, s.sid, s.scids))));
     b.extend(text_el(0x10, &s.short_label));
     b.extend(text_el(0x11, &s.label));
     // no description: it belongs to the advanced profile (TS 102 371, A.1), and the document on air
@@ -646,6 +646,7 @@ mod tests {
             all_logos: false,
             services: vec![
                 SpiService {
+                    ecc: None,
                     sid: 0x4001,
                     scids: 0,
                     label: "Radio One".into(),
@@ -662,6 +663,7 @@ mod tests {
                     take: None,
                 },
                 SpiService {
+                    ecc: None,
                     sid: 0x4002,
                     scids: 0,
                     label: "Radio Two".into(),

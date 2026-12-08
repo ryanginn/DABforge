@@ -225,6 +225,9 @@ impl Config {
     /// description, logo and the other places it is heard.
     pub fn spi_doc(&self, m: &Mux) -> Option<SpiDoc> {
         let spi = m.spi.as_ref()?;
+        // stations of other countries FIG 0/9 has no room for: as of the mux's country here too
+        let left = self.foreign_left_out(m);
+        let own_ecc = |ecc: Option<Hex>, sid: Hex| ecc.map(|e| e.0 as u8).filter(|e| u32::from(*e) != m.ecc.0 && !(sid.0 <= 0xFFFF && left.contains(&(sid.0 as u16))));
         let mut services = Vec::new();
         for svc in &m.services {
             // a station of a partner: its names, where else it is, and (asked for) their guide's entry
@@ -246,6 +249,7 @@ impl Config {
                 }
                 services.push(SpiService {
                     sid: sid.0,
+                    ecc: own_ecc(svc.ecc.or(t.ecc), sid),
                     label: if svc.label.is_empty() { t.label.clone() } else { svc.label.clone() },
                     short_label: if svc.short_label.is_empty() { t.short_label.clone() } else { svc.short_label.clone() },
                     fm: t.fm.iter().map(|f| (f.pi.unwrap_or(sid).0, f.mhz)).collect(),
@@ -274,6 +278,7 @@ impl Config {
             let slides = svc.sls.as_ref().or(st.sls.as_ref());
             services.push(SpiService {
                 sid: sid.0,
+                ecc: own_ecc(svc.ecc.or(st.ecc), sid),
                 scids: 0,
                 label: if svc.label.is_empty() { st.label.clone() } else { svc.label.clone() },
                 short_label: if svc.short_label.is_empty() { st.short_label.clone() } else { svc.short_label.clone() },
@@ -355,7 +360,49 @@ impl Config {
         self.vars_on_no_mux(st, DEFAULT_BITRATE)
     }
 
+    /// The programme services of mux `m` with an ECC of their own (a station's, a partner
+    /// station's, a service's): (ECC, SId, name), in the order of the mux.
+    pub fn foreign_of(&self, m: &Mux) -> Vec<(u8, u16, String)> {
+        let mut out = Vec::new();
+        for svc in m.services.iter().filter(|s| s.enabled) {
+            let st = svc.station.as_ref().and_then(|id| self.stations.iter().find(|x| &x.id == id));
+            let t = svc.take.as_ref().and_then(|id| self.partners.iter().flat_map(|p| &p.takes).find(|t| &t.id == id));
+            let ecc = svc.ecc.or(st.and_then(|s| s.ecc)).or(t.and_then(|t| t.ecc));
+            let sid = if svc.sid.0 != 0 { svc.sid.0 } else { st.and_then(|s| s.sid).or(t.map(|t| t.sid)).map_or(0, |s| s.0) };
+            let name = [&svc.label, st.map_or(&svc.id, |s| &s.label), t.map_or(&svc.id, |t| &t.label), &svc.id].into_iter().find(|n| !n.is_empty()).cloned().unwrap_or_default();
+            if let Some(e) = ecc.filter(|e| e.0 != 0 && e.0 <= 0xFF && e.0 != m.ecc.0 && sid != 0 && sid <= 0xFFFF) {
+                out.push((e.0 as u8, sid as u16, name));
+            }
+        }
+        out
+    }
+
+    /// The SIds of `foreign_of(m)` whose country FIG 0/9 has no room for: those go out as of the
+    /// mux's country, in FIG 0/9 and in the guide alike (radios match the two).
+    pub fn foreign_left_out(&self, m: &Mux) -> HashSet<u16> {
+        // the experimental carousel names them all
+        if m.fig0_9_carousel {
+            return HashSet::new();
+        }
+        let foreign: Vec<(u8, u16)> = self.foreign_of(m).into_iter().map(|(e, s, _)| (e, s)).collect();
+        crate::fig0_9_subfields(m.ecc.0 as u8, &foreign).1.into_iter().map(|(_, s)| s).collect()
+    }
+
+    /// The config as it runs: stations made into sources, encoder outputs and the services of
+    /// their muxes. A station of another country whose country FIG 0/9 of its mux has no room
+    /// for goes on that mux as of the mux's country.
     pub fn lowered(&self) -> Config {
+        let mut c = self.lowered_whole();
+        for (m, src) in c.muxes.iter_mut().zip(&self.muxes) {
+            let left = self.foreign_left_out(src);
+            for s in m.services.iter_mut().filter(|s| s.sid.0 <= 0xFFFF && left.contains(&(s.sid.0 as u16))) {
+                s.ecc = None;
+            }
+        }
+        c
+    }
+
+    fn lowered_whole(&self) -> Config {
         let mut c = self.clone();
         c.stations.clear();
         for (m, src) in c.muxes.iter_mut().zip(&self.muxes) {
@@ -410,6 +457,7 @@ impl Config {
                 }
                 svc.pty = svc.pty.or(st.pty);
                 svc.language = svc.language.or(st.language);
+                svc.ecc = svc.ecc.or(st.ecc);
                 let codec = svc.codec.unwrap_or_default();
                 let bitrate = svc.bitrate.unwrap_or(DEFAULT_BITRATE);
                 let pad_len = svc.pad_bytes(DEFAULT_BITRATE);
@@ -539,6 +587,7 @@ impl Config {
                 }
                 svc.pty = svc.pty.or(t.pty);
                 svc.language = svc.language.or(t.language);
+                svc.ecc = svc.ecc.or(t.ecc);
                 let subch_id = svc.subch_id.unwrap_or_else(|| {
                     let n = (0..64).find(|n| !taken.contains(n)).unwrap_or(63);
                     taken.insert(n);
@@ -704,6 +753,7 @@ impl Config {
                 label: svc0.label.clone(),
                 short_label: svc0.short_label.clone(),
                 sid: Some(svc0.sid),
+                ecc: svc0.ecc,
                 pty: svc0.pty,
                 language: svc0.language,
                 inputs: src.inputs.clone(),
@@ -740,6 +790,7 @@ impl Config {
                         station: Some(station.id.clone()),
                         take: None,
                         sid: if Some(old.sid) == station.sid { Hex(0) } else { old.sid },
+                        ecc: if old.ecc == station.ecc { None } else { old.ecc },
                         label: if old.label == station.label { String::new() } else { old.label.clone() },
                         short_label: if old.short_label == station.short_label { String::new() } else { old.short_label.clone() },
                         bitrate: Some(sub.bitrate),
@@ -1282,6 +1333,39 @@ bitrate = 96
 take = "city-one"
 protection = "2-A"
 "#;
+
+    #[test]
+    fn a_station_of_another_country_keeps_its_ecc_and_too_many_are_named() {
+        // a mux of 0xE2 with twelve stations of 0xE0: FIG 0/9 holds nine of them
+        let mut toml = String::from("[[mux]]\nid = \"a\"\nactive = true\neid = \"0x3001\"\necc = \"0xE2\"\nlabel = \"Mux A\"\nshort_label = \"A\"\n[mux.spi]\n");
+        for i in 0..12 {
+            toml.push_str(&format!("[[mux.service]]\nstation = \"s{i}\"\nbitrate = 32\nsubch_id = {i}\n"));
+        }
+        for i in 0..12 {
+            toml.push_str(&format!("[[station]]\nid = \"s{i}\"\nlabel = \"Station {i}\"\nshort_label = \"S{i}\"\nsid = \"0xD{i:03X}\"\necc = \"0xE0\"\ninputs = [\"http://stream.example/{i}\"]\n"));
+        }
+        let cfg = Config::from_toml(&toml).unwrap();
+        let low = cfg.lowered();
+        assert_eq!(low.muxes[0].services.iter().filter(|s| s.ecc == Some(Hex(0xE0))).count(), 9, "the station's ECC on its service, where FIG 0/9 has room");
+        let warnings: Vec<String> = crate::validate::validate(&cfg).into_iter().filter(|i| i.message.contains("FIG 0/9")).map(|i| i.message).collect();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].starts_with("12 stations of other countries: FIG 0/9 has room for the country of 9 of them"), "{}", warnings[0]);
+        assert!(warnings[0].contains("Station 9 (E0)") && !warnings[0].contains("Station 8 (E0)"), "{}", warnings[0]);
+        // the guide names the station's own country in its bearers
+        let doc = cfg.spi_doc(&cfg.muxes[0]).unwrap();
+        let with: Vec<u32> = doc.services.iter().filter(|s| s.ecc == Some(0xE0)).map(|s| s.sid).collect();
+        assert_eq!(with.len(), 9, "only those FIG 0/9 names: radios match the guide with it");
+        // the same nine run with their country, the other three as of the mux's
+        let ran: Vec<u32> = low.muxes[0].services.iter().filter(|s| s.ecc.is_some()).map(|s| s.sid.0).collect();
+        assert_eq!(ran, with);
+        // the experimental carousel: all twelve with their country, in two FIG 0/9
+        let mut cfg = cfg;
+        cfg.muxes[0].fig0_9_carousel = true;
+        assert_eq!(cfg.lowered().muxes[0].services.iter().filter(|s| s.ecc == Some(Hex(0xE0))).count(), 12);
+        assert_eq!(cfg.spi_doc(&cfg.muxes[0]).unwrap().services.iter().filter(|s| s.ecc == Some(0xE0)).count(), 12);
+        let warnings: Vec<String> = crate::validate::validate(&cfg).into_iter().filter(|i| i.message.contains("FIG 0/9")).map(|i| i.message).collect();
+        assert!(warnings.len() == 1 && warnings[0].contains("carousel") && warnings[0].contains("in 2 FIG 0/9"), "{warnings:?}");
+    }
 
     #[test]
     fn a_station_given_gets_an_encoder_output_and_one_taken_a_sub_channel() {

@@ -233,6 +233,9 @@ pub struct Take {
     pub label: String,
     pub short_label: String,
     pub sid: Hex,
+    /// Its Extended Country Code when it is a station of another country (see `Station::ecc`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecc: Option<Hex>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pty: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -466,6 +469,13 @@ pub struct Mux {
     /// The ensemble may switch receivers to alarm announcements (FIG 0/0 alarm flag, cluster 0xFF).
     #[serde(default, skip_serializing_if = "is_false")]
     pub alarm: bool,
+    /// Experimental, not in EN 300 401: the country (ECC) of every station of another country,
+    /// beyond the 25 bytes of FIG 0/9, in further FIG 0/9 sent in turn, once a second each.
+    /// Without it (the default) FIG 0/9 names as many as fit and the others go as of the mux's
+    /// country. Not tested on radios: checked only with the software receivers MagicDAB and
+    /// libdabsdr (the library of AbracaDABra), which gather the parts.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fig0_9_carousel: bool,
     /// EDI timestamps (TIST) for transmitters that emit at a set time (SFN, the same programme on
     /// several muxes at the same moment): frame time + `tist_offset_ms`.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -565,6 +575,11 @@ pub struct Station {
     /// the same in every mux (a service may set its own)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sid: Option<Hex>,
+    /// The Extended Country Code of a station of another country, when it is not the mux's (ETSI
+    /// TS 101 756; the country is this with the first digit of the SId): radios learn it from
+    /// FIG 0/9, and the programme guide names it in the station's bearers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecc: Option<Hex>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pty: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -664,6 +679,9 @@ pub struct Service {
     /// Taken from the station when 0 / empty.
     #[serde(default, skip_serializing_if = "is_zero_hex")]
     pub sid: Hex,
+    /// Taken from the station (or the partner's station) when not set: see `Station::ecc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecc: Option<Hex>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -728,6 +746,7 @@ impl Default for Service {
             station: None,
             take: None,
             sid: Hex(0),
+            ecc: None,
             label: String::new(),
             short_label: String::new(),
             bitrate: None,
@@ -750,6 +769,67 @@ impl Default for Service {
             components: Vec::new(),
         }
     }
+}
+
+/// The extended field of FIG 0/9 (EN 300 401 clause 8.1.3.2): programme services whose ECC is not
+/// the ensemble's, as sub-fields of one ECC and up to three SIds, at most 25 bytes: from 6 services
+/// (each of another country) to 9 (all of one). `services`: (ECC, SId) in the order of the mux.
+/// As many of them as can be signalled, and of each ECC the first ones (ECCs in ascending order);
+/// the others come back in the second list: radios take those as of the ensemble's country.
+#[allow(clippy::type_complexity)]
+pub fn fig0_9_subfields(ensemble_ecc: u8, services: &[(u8, u16)]) -> (Vec<(u8, Vec<u16>)>, Vec<(u8, u16)>) {
+    const ROOM: usize = 25;
+    let mut by_ecc: BTreeMap<u8, Vec<u16>> = BTreeMap::new();
+    for &(ecc, sid) in services {
+        if ecc != 0 && ecc != ensemble_ecc {
+            by_ecc.entry(ecc).or_default().push(sid);
+        }
+    }
+    let groups: Vec<(u8, Vec<u16>)> = by_ecc.into_iter().collect();
+    // bytes of k services of one ECC: a sub-field header for every three, two bytes each
+    let cost = |k: usize| 2 * k + 2 * k.div_ceil(3);
+    // best[g][b]: the most services of groups g.. in b bytes; a knapsack, the groups are few
+    let mut best = vec![vec![0usize; ROOM + 1]; groups.len() + 1];
+    for g in (0..groups.len()).rev() {
+        for b in 0..=ROOM {
+            best[g][b] = (0..=groups[g].1.len()).filter(|&k| cost(k) <= b).map(|k| k + best[g + 1][b - cost(k)]).max().unwrap_or(0);
+        }
+    }
+    let (mut fields, mut left, mut b) = (Vec::new(), Vec::new(), ROOM);
+    for (g, (ecc, sids)) in groups.iter().enumerate() {
+        // as many of this ECC as still leave the best for the rest
+        let k = (0..=sids.len()).rev().find(|&k| cost(k) <= b && k + best[g + 1][b - cost(k)] == best[g][b]).unwrap_or(0);
+        b -= cost(k);
+        fields.extend(sids[..k].chunks(3).map(|c| (*ecc, c.to_vec())));
+        left.extend(sids[k..].iter().map(|s| (*ecc, *s)));
+    }
+    (fields, left)
+}
+
+/// The extended field of FIG 0/9 for the experimental carousel: every sub-field (of one ECC and up
+/// to three SIds, ECCs in ascending order), in parts of at most 25 bytes, one part per FIG 0/9 in
+/// turn (the same parts as ODR-DabMux of odr-dabmux/ makes). One part: all of them fit.
+pub fn fig0_9_parts(ensemble_ecc: u8, services: &[(u8, u16)]) -> Vec<Vec<(u8, Vec<u16>)>> {
+    let mut by_ecc: BTreeMap<u8, Vec<u16>> = BTreeMap::new();
+    for &(ecc, sid) in services {
+        if ecc != 0 && ecc != ensemble_ecc {
+            by_ecc.entry(ecc).or_default().push(sid);
+        }
+    }
+    let mut parts: Vec<Vec<(u8, Vec<u16>)>> = Vec::new();
+    let mut used = 0usize;
+    for (ecc, sids) in by_ecc {
+        for chunk in sids.chunks(3) {
+            let need = 2 + 2 * chunk.len();
+            if parts.is_empty() || used + need > 25 {
+                parts.push(Vec::new());
+                used = 0;
+            }
+            used += need;
+            parts.last_mut().expect("a part").push((ecc, chunk.to_vec()));
+        }
+    }
+    parts
 }
 
 /// Bytes per audio frame that carry `kbps` of PAD with `codec` (resolved): AAC-LC has a frame every
@@ -1240,6 +1320,9 @@ pub struct SpiDoc {
 #[serde(deny_unknown_fields)]
 pub struct SpiService {
     pub sid: u32,
+    /// its own ECC when not the mux's (a station of another country)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecc: Option<u8>,
     #[serde(default)]
     pub scids: u8,
     pub label: String,
@@ -1635,6 +1718,30 @@ pub enum SlideLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stations_of_other_countries_fill_the_extended_field_of_fig_0_9() {
+        // ten of one country, two of another, two of the ensemble's own
+        let mut services: Vec<(u8, u16)> = (0..10).map(|i| (0xE0, 0xD000 + i)).collect();
+        services.extend([(0xE1, 0xC001), (0xE1, 0xC002), (0xE2, 0x3001), (0, 0x3002)]);
+        let (fields, left) = fig0_9_subfields(0xE2, &services);
+        // three sub-fields of three SIds of E0: 24 of the 25 bytes
+        assert_eq!(fields.iter().map(|(e, s)| (*e, s.len())).collect::<Vec<_>>(), [(0xE0, 3), (0xE0, 3), (0xE0, 3)]);
+        assert_eq!(left, [(0xE0, 0xD009), (0xE1, 0xC001), (0xE1, 0xC002)]);
+        // a few: all of them
+        let (fields, left) = fig0_9_subfields(0xE2, &[(0xE0, 0xD001), (0xE1, 0xC001), (0xE3, 0x7001)]);
+        assert_eq!((fields.len(), left.len()), (3, 0));
+        // seven of one country and two of another: eight fit (taken in sub-field order, seven of
+        // the first would leave none of the second; the best is eight of the nine)
+        let mut mixed: Vec<(u8, u16)> = (0..7).map(|i| (0xE0, 0xD000 + i)).collect();
+        mixed.extend([(0xE1, 0xC001), (0xE1, 0xC002)]);
+        let (fields, left) = fig0_9_subfields(0xE2, &mixed);
+        assert_eq!((fields.iter().map(|(_, s)| s.len()).sum::<usize>(), left.len()), (8, 1));
+        assert!(fields.iter().map(|(_, s)| 2 + 2 * s.len()).sum::<usize>() <= 25);
+        // each of another country: six
+        let six: Vec<(u8, u16)> = (0..8).map(|i| (0xE3 + i as u8, 0x1000 + i)).collect();
+        assert_eq!(fig0_9_subfields(0xE2, &six).1.len(), 2);
+    }
 
     #[test]
     fn pad_as_a_rate_is_bytes_for_the_codec() {

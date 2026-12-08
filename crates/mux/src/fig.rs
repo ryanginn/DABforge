@@ -175,12 +175,35 @@ pub fn system_lto() -> i8 {
     0
 }
 
-/// FIG 0/9: country, LTO, international table.
-pub fn fig0_9(p: &Plan) -> Vec<u8> {
+/// FIG 0/9: country, LTO, international table, and the ECC of the programme services of other
+/// countries (the extended field, as many as its 25 bytes hold). With the experimental carousel all
+/// of them, in parts sent in turn: `turn` (counting up, e.g. the second) picks the part.
+pub fn fig0_9(p: &Plan, turn: u64) -> Vec<u8> {
     let lto = p.lto.unwrap_or_else(system_lto);
     let lto_field = (if lto < 0 { 0x20 } else { 0 }) | (lto.unsigned_abs() & 0x1F);
-    let mut f = fig0_header(4, false, false, false, 9).to_vec();
-    f.extend_from_slice(&[lto_field, p.ecc, p.inter_table]);
+    let foreign: Vec<(u8, u16)> = p.services.iter().filter(|s| !s.data && s.sid <= 0xFFFF).filter_map(|s| s.ecc.map(|e| (e, s.sid as u16))).collect();
+    let fields = if p.fig0_9_carousel {
+        let parts = dabforge_config::fig0_9_parts(p.ecc, &foreign);
+        if parts.is_empty() {
+            Vec::new()
+        } else {
+            parts[(turn % parts.len() as u64) as usize].clone()
+        }
+    } else {
+        dabforge_config::fig0_9_subfields(p.ecc, &foreign).0
+    };
+    let mut ext = Vec::new();
+    for (ecc, sids) in &fields {
+        // number of services in the two high bits, then Rfa2
+        ext.push((sids.len() as u8 & 0x03) << 6);
+        ext.push(*ecc);
+        for sid in sids {
+            ext.extend_from_slice(&sid.to_be_bytes());
+        }
+    }
+    let mut f = fig0_header(4 + ext.len(), false, false, false, 9).to_vec();
+    f.extend_from_slice(&[(if ext.is_empty() { 0 } else { 0x80 }) | lto_field, p.ecc, p.inter_table]);
+    f.extend_from_slice(&ext);
     f
 }
 

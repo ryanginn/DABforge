@@ -391,6 +391,10 @@ class dabEnsemble : public RemoteControllable {
         // 1 corresponds to the PTy used in RDS
         // 2 corresponds to program types used in north america
         int international_table = 1;
+        /* Experimental, not in EN 300 401: services of other countries beyond the 25 bytes of the
+         * extended field of FIG 0/9 go out in further FIG 0/9, one after the other. Not tested on
+         * radios: checked only with MagicDAB and libdabsdr, which gather the parts. */
+        bool fig0_9_carousel = false;
 
         // Modulo-1024 counter for FIG0/7.
         // Set to RECONFIG_COUNTER_DISABLED to disable FIG0/7.

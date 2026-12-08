@@ -875,6 +875,12 @@ function MuxTab({ mi, m, go }: { mi: number; m: J; go: Go }) {
           <Row label="Time stamps (TIST)" hint="for a single-frequency network, or the same moment on several muxes">
             <TogF p={[...p, 'tist']} />
           </Row>
+          <Row
+            label="Countries of stations of other countries: carousel (experimental)"
+            hint="off (standard): FIG 0/9 names the country of as many as fit (6 to 9), the others go as of this mux's country. On: all of them, in FIG 0/9 sent in turn. Not in EN 300 401 and not tested on radios: checked only with MagicDAB and libdabsdr (AbracaDABra), which gather the parts"
+          >
+            <TogF p={[...p, 'fig0_9_carousel']} />
+          </Row>
           {m.tist && (
             <Row label="Time stamp offset">
               <NumF p={[...p, 'tist_offset_ms']} unit="ms" ph="0" />

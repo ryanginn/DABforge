@@ -293,6 +293,12 @@ export function StationPage({ i, go, d }: { i: number; go: Go; d: Data }) {
         >
           <HexF p={[...p, "sid"]} opt ph="0000" />
         </Row>
+        <Row
+          label="Country code (ECC)"
+          hint="empty: the country of the mux; set only for a station of another country (Poland E2, Germany E0, United Kingdom E1). The country is this code with the first digit of the SId"
+        >
+          <HexF p={[...p, "ecc"]} digits={2} opt />
+        </Row>
         <Row label="Genre (PTY)">
           <SelF p={[...p, "pty"]} options={PTYS} none="none" num />
         </Row>
