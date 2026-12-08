@@ -17,7 +17,7 @@ use serde::Serialize;
 use crate::runtime::{retry_bind, Later, Wiring};
 
 #[path = "odrmux.rs"]
-mod odr;
+pub(crate) mod odr;
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]

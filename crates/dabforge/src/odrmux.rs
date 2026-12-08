@@ -167,16 +167,97 @@ impl OdrRt {
     /// Writes the config of `m` with `feeds`, the stations of `off` off the list (to a new file put
     /// in place at once: the program never reads half of one).
     fn write(&self, m: &Mux, feeds: &HashMap<String, Feed>, off: &BTreeSet<u32>) -> Result<(), String> {
+        // the config as it is set, without the stations that are off the list for a while
+        let reconfig_counter = Some(fig07::count(&self.id, &fig07::key(m)));
         let mut m = m.clone();
         for s in &mut m.services {
             s.enabled = s.enabled && !off.contains(&s.sid.0);
         }
-        let text = export::mux_conf(&m, &export::Run { feeds, management_port: dabforge_config::port_of(&self.management).unwrap_or(0), remote: self.remote.clone() })?;
+        let text = export::mux_conf(&m, &export::Run { feeds, management_port: dabforge_config::port_of(&self.management).unwrap_or(0), remote: self.remote.clone(), reconfig_counter })?;
         let tmp = self.conf.with_extension("conf.new");
         std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &self.conf)).map_err(|e| format!("{}: {e}", self.conf.display()))?;
         *self.written_off.lock() = m.services.iter().filter(|s| !s.enabled).map(|s| s.sid.0).collect();
         self.written.fetch_add(1, Ordering::Relaxed);
         Ok(())
+    }
+}
+
+/// The Count of FIG 0/7 (EN 300 401 clause 6.4.2), one more for every change of a mux. A receiver
+/// that finds the count it stored for an ensemble takes the rest of what it stored as valid: a config
+/// that differs gets the next count also when it comes with a restart of ODR-DabMux, the same config
+/// keeps its count when DABforge starts again. ODR-DabMux takes the count of the file at its start
+/// and adds one at every reconfiguration, as DABforge does here for every config it writes.
+pub mod fig07 {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+
+    use parking_lot::Mutex;
+
+    /// Beside the config: one line per mux, "id count key". Set by `dabforge run`; without it the
+    /// counts start at 0 with every start.
+    static FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    static NOW: Mutex<Option<HashMap<String, (u16, String)>>> = Mutex::new(None);
+
+    pub fn keep_in(dir: &Path) {
+        let _ = FILE.set(dir.join("dabforge.fig07"));
+    }
+
+    /// What tells one config from another: all of the mux as it is configured.
+    pub fn key(m: &dabforge_config::Mux) -> String {
+        crate::auth::sha256_hex(&serde_json::to_string(m).unwrap_or_default())
+    }
+
+    fn read(text: &str) -> HashMap<String, (u16, String)> {
+        text.lines()
+            .filter_map(|l| {
+                let mut f = l.split_whitespace();
+                let (id, n, k) = (f.next()?, f.next()?.parse::<u16>().ok()?, f.next()?);
+                Some((id.to_string(), (n % 1024, k.to_string())))
+            })
+            .collect()
+    }
+
+    /// The count for this config of the mux: the one it had, or the next one when it changed.
+    pub(super) fn next(counts: &mut HashMap<String, (u16, String)>, mux: &str, key: &str) -> u16 {
+        let n = match counts.get(mux) {
+            Some((n, k)) if k == key => *n,
+            Some((n, _)) => (n + 1) % 1024,
+            None => 0,
+        };
+        counts.insert(mux.to_string(), (n, key.to_string()));
+        n
+    }
+
+    pub fn count(mux: &str, key: &str) -> u16 {
+        let mut now = NOW.lock();
+        let counts = now.get_or_insert_with(|| FILE.get().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| read(&t)).unwrap_or_default());
+        let n = next(counts, mux, key);
+        if let Some(f) = FILE.get() {
+            let mut lines: Vec<String> = counts.iter().map(|(id, (n, k))| format!("{id} {n} {k}")).collect();
+            lines.sort();
+            let tmp = f.with_extension("fig07.new");
+            if let Err(e) = std::fs::write(&tmp, lines.join("\n") + "\n").and_then(|()| std::fs::rename(&tmp, f)) {
+                eprintln!("{}: {e}", f.display());
+            }
+        }
+        n
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_count_moves_on_with_a_change_and_stays_with_the_same_config() {
+            let mut c = read("other 5 aa\nbroken line\n");
+            assert_eq!(next(&mut c, "main", "k1"), 0, "a mux not seen before starts at 0");
+            assert_eq!(next(&mut c, "main", "k1"), 0, "the same config: the same count");
+            assert_eq!(next(&mut c, "main", "k2"), 1);
+            assert_eq!(next(&mut c, "main", "k1"), 2, "back to an earlier config is a change too");
+            assert_eq!(next(&mut c, "other", "aa"), 5, "the count of the file");
+            c.insert("wrap".into(), (1023, "x".into()));
+            assert_eq!(next(&mut c, "wrap", "y"), 0, "modulo 1024");
+        }
     }
 }
 

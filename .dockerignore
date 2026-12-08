@@ -2,8 +2,9 @@ target
 .ci
 .git
 assets/logo/preview
-# another program, with an image of its own (docker/Dockerfile.odr-dabmux)
+# other programs, with images of their own (docker/Dockerfile.odr-dabmux, docker/Dockerfile.odr-dabmod)
 odr-dabmux
+odr-dabmod
 # what stays on the machine of whoever builds: never part of a build
 local
 PLAN.md

@@ -142,6 +142,7 @@ The config is one TOML file, edited in the web UI or by hand: [docs/CONFIG.md](d
 | `web/` | the web UI (React, TypeScript, Vite), built into the program |
 | `docker/` | build, runtime and bridge images |
 | `odr-dabmux/` | ODR-DabMux 5.5.1 with reconfiguration without a restart (GPL-3.0-or-later, its own program) |
+| `odr-dabmod/` | ODR-DabMod 3.2.1 that follows a reconfiguration (GPL-3.0-or-later, its own program) |
 
 ## The multiplexer: ODR-DabMux
 
@@ -171,6 +172,32 @@ docker run --rm --network host -v "$PWD/mux.conf:/mux.conf:ro" odr-dabmux /mux.c
 
 It is a program of its own with its own licence (GPL-3.0-or-later, `odr-dabmux/COPYING`);
 DABforge runs it as a program beside it and does not link to it.
+
+## The modulator: ODR-DabMod
+
+A transmitter that modulates a DABforge mux itself (an SDR such as a PlutoSDR, HackRF, LimeSDR or
+bladeRF) needs a modulator that follows the mux when it changes while it runs. Stock ODR-DabMod
+3.2.1 with an EDI input stops at such a change and transmits nothing until it is started again.
+`odr-dabmod/` holds ODR-DabMod 3.2.1 that follows it: the sub-channels that stay keep their time
+interleaving, so radios do not lose them, and one that changed goes on in its new form
+([odr-dabmod/doc/RECONFIGURATION.md](odr-dabmod/doc/RECONFIGURATION.md)).
+
+It comes as an image with SoapySDR and the modules of those SDRs
+(`ghcr.io/techkrzysiek/dabforge-odr-dabmod`) and as a program for Linux with every release
+(`odr-dabmod-linux-x86_64.gz`, `odr-dabmod-linux-aarch64.gz`; it takes `libfftw3-single3`,
+`libzmq5`, `libsoapysdr0.8` and the SoapySDR module of the SDR from the system). The PlutoSDR
+module in the image takes `PLUTO_TX_KERNEL_BUFFERS` from the environment: how many buffers the
+Pluto queues ahead of its DAC (libiio's 4 are about 130 ms at 2.048 MS/s; 32 are about a second
+and ride out a stall on the USB path).
+
+```sh
+docker run --rm --privileged -v /dev/bus/usb:/dev/bus/usb -e PLUTO_TX_KERNEL_BUFFERS=32 \
+  -v "$PWD/mod.ini:/etc/dab/mod.ini:ro" ghcr.io/techkrzysiek/dabforge-odr-dabmod
+```
+
+`odr-dabmod/doc/example.ini` shows the settings; for a DABforge mux take `[input] transport=edi`
+and `source=tcp://<host>:<port of its edi_tcp output>`. Its licence is GPL-3.0-or-later
+(`odr-dabmod/COPYING`).
 
 ## Building
 

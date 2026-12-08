@@ -1,0 +1,34 @@
+# ODR-DabMod that follows a multiplex reconfiguration (the fork in odr-dabmod/), with SoapySDR and
+# the modules of the SDRs that transmit: PlutoSDR, HackRF, LimeSDR (LMS7), bladeRF. The PlutoSDR
+# module is built from upstream with one change (soapyplutosdr/): PLUTO_TX_KERNEL_BUFFERS in the
+# environment sets how many buffers the Pluto queues ahead of its DAC; libiio's 4 are about 130 ms
+# at 2.048 MS/s, and a stall on the USB path then starves it (32 are about a second).
+#   docker buildx build -f docker/Dockerfile.odr-dabmod --build-context pluto=docker/soapyplutosdr -t odr-dabmod odr-dabmod
+FROM debian:trixie-slim AS build
+ARG JOBS=
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential automake autoconf libtool \
+    pkg-config libfftw3-dev libzmq3-dev libsoapysdr-dev libboost-dev libcurl4-openssl-dev \
+    cmake git ca-certificates libiio-dev libad9361-dev \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+RUN ./bootstrap.sh && ./configure --disable-native --disable-output-uhd \
+    && make -j"${JOBS:-$(nproc)}" && strip odr-dabmod && ./odr-dabmod --version
+COPY --from=pluto . /pluto
+# SoapyPlutoSDR as of 2023-02 (0496575), with the kernel buffer count
+RUN git clone -q https://github.com/pothosware/SoapyPlutoSDR /soapypluto && cd /soapypluto \
+    && git checkout -q 0496575 && git apply /pluto/tx-kernel-buffers.patch \
+    && cmake -S . -B b -DCMAKE_BUILD_TYPE=Release && cmake --build b -j"${JOBS:-$(nproc)}" \
+    && strip b/libPlutoSDRSupport.so
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libfftw3-single3 libfftw3-double3 libzmq5 \
+    libcurl4t64 libsoapysdr0.8 soapysdr-tools libiio0 libad9361-0 libiio-utils \
+    soapysdr0.8-module-hackrf soapysdr0.8-module-lms7 soapysdr0.8-module-bladerf tzdata \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/odr-dabmod /usr/local/bin/odr-dabmod
+COPY --from=build /soapypluto/b/libPlutoSDRSupport.so /tmp/libPlutoSDRSupport.so
+RUN dir="$(ls -d /usr/lib/*/SoapySDR/modules0.8)" && mv /tmp/libPlutoSDRSupport.so "$dir/" \
+    && SoapySDRUtil --info | grep -q plutosdr && odr-dabmod --version
+ENTRYPOINT ["odr-dabmod"]
+CMD ["-C", "/etc/dab/mod.ini"]

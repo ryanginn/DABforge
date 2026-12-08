@@ -1,0 +1,33 @@
+diff --git a/PlutoSDR_Streaming.cpp b/PlutoSDR_Streaming.cpp
+index bb66f77..1e5ab06 100644
+--- a/PlutoSDR_Streaming.cpp
++++ b/PlutoSDR_Streaming.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "SoapyPlutoSDR.hpp"
+ #include <memory>
+ #include <iostream>
+@@ -712,7 +713,23 @@ void tx_streamer::set_buffer_size(const size_t _buffer_size){
+ 
+ 		items_in_buf = 0;
+ 
++		// More kernel buffers on the Pluto = more samples queued ahead of the DAC, so a stall on the USB path
++		// (host scheduling, the Pluto's CPU busy with something else) does not starve the DAC at once.
++		// libiio's default is 4 (4 x 32 ms at 2.048 MS/s with the auto size). PLUTO_TX_KERNEL_BUFFERS overrides it.
++		const char *kb_env = getenv("PLUTO_TX_KERNEL_BUFFERS");
++		unsigned int kernel_buffers = kb_env ? (unsigned int)strtoul(kb_env, nullptr, 10) : 0;
++		if (kernel_buffers > 0) {
++			int ret = iio_device_set_kernel_buffers_count(dev, kernel_buffers);
++			SoapySDR_logf(ret ? SOAPY_SDR_WARNING : SOAPY_SDR_INFO, "TX kernel buffers: %u (%s)", kernel_buffers,
++				ret ? "not accepted" : "ok");
++		}
++
+ 		buf = iio_device_create_buffer(dev, _buffer_size, false);
++		if (!buf && kernel_buffers > 0) {
++			SoapySDR_logf(SOAPY_SDR_WARNING, "TX buffer with %u kernel buffers failed, back to the default 4", kernel_buffers);
++			iio_device_set_kernel_buffers_count(dev, 4);
++			buf = iio_device_create_buffer(dev, _buffer_size, false);
++		}
+ 		if (!buf) {
+ 			SoapySDR_logf(SOAPY_SDR_ERROR, "Unable to create TX buffer!");
+ 			throw std::runtime_error("Unable to create TX buffer!\n");

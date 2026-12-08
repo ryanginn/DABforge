@@ -822,6 +822,9 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
         auto& subchannel = m_frame_subchannels[i];
 
         int sizeSubchannel = subchannel->getSizeByte();
+        if (subchannel->input) {
+            subchannel->input->setFrame(currentFrame, subchannel->type == subchannel_type_t::DABPlusAudio);
+        }
         // no need to check enableTist because we always increment the timestamp
         int result = subchannel->readFrame(&etiFrame[index],
                         sizeSubchannel,
@@ -1057,8 +1060,32 @@ void DabMultiplexer::start_reconfiguration()
             }
         }
         bool fits = true;
+        /* One defined anew stays where it was when it fits there: a modulator whose
+         * time interleaver goes by the place in the CIF (EasyDAB) then carries on
+         * with what it held of it. They are placed first; the others take the room
+         * that is left, the first that fits. */
+        set<string> placed;
         for (auto& sub : r.next->subchannels) {
             if (kept.count(sub->uid)) {
+                continue;
+            }
+            const auto was = find_if(ensemble->subchannels.begin(), ensemble->subchannels.end(),
+                    [&](const shared_ptr<DabSubchannel>& o) { return o->uid == sub->uid; });
+            if (was == ensemble->subchannels.end()) {
+                continue;
+            }
+            const int size = sub->getSizeCu();
+            const int at = (*was)->startAddress;
+            const bool free = at + size <= 864 and none_of(used.begin(), used.end(),
+                    [&](const pair<int, int>& u) { return at < u.first + u.second and u.first < at + size; });
+            if (free) {
+                sub->startAddress = at;
+                used.emplace_back(at, size);
+                placed.insert(sub->uid);
+            }
+        }
+        for (auto& sub : r.next->subchannels) {
+            if (kept.count(sub->uid) or placed.count(sub->uid)) {
                 continue;
             }
             const int size = sub->getSizeCu();
@@ -1098,6 +1125,18 @@ void DabMultiplexer::start_reconfiguration()
         for (const auto& sub : ensemble->subchannels) {
             if (not kept.count(sub->uid)) {
                 r.leaving.insert(sub->uid);
+            }
+        }
+        for (const auto& sub : ensemble->subchannels) {
+            if (kept.count(sub->uid) or (sub->type != subchannel_type_t::DABAudio and
+                        sub->type != subchannel_type_t::DABPlusAudio)) {
+                continue;
+            }
+            const auto next_it = find_if(r.next->subchannels.begin(), r.next->subchannels.end(),
+                    [&](const shared_ptr<DabSubchannel>& n) { return n->uid == sub->uid; });
+            if (next_it != r.next->subchannels.end() and (*next_it)->type == sub->type and
+                    (*next_it)->inputUri != sub->inputUri) {
+                r.replaced.emplace_back(sub, *next_it);
             }
         }
 
@@ -1145,8 +1184,17 @@ void DabMultiplexer::start_reconfiguration()
     }
 
     /* Announced for 249 frames (just under six seconds): the receiver is told
-     * the lower part of the CIF count, which comes round every 250 frames. */
+     * the lower part of the CIF count, which comes round every 250 frames.
+     * A DAB+ sub-channel handed over to its new definition changes at the start
+     * of one of its superframes (TS 102 563 clause 8): up to four frames sooner. */
     r.at_frame = currentFrame + 249;
+    for (const auto& p : r.replaced) {
+        const int phase = p.first->type == subchannel_type_t::DABPlusAudio ? p.first->input->superframePhase() : -1;
+        if (phase >= 0) {
+            r.at_frame -= (r.at_frame + 5 - phase) % 5;
+            break;
+        }
+    }
     const uint8_t occurrence = r.at_frame % 250;
     if (m_fig_carousel_classic) {
         m_fig_carousel_classic->announce_reconfiguration(r.next, occurrence);
@@ -1158,7 +1206,8 @@ void DabMultiplexer::start_reconfiguration()
     etiLog.level(info) << "Reconfiguration announced for CIF count " << (r.at_frame % 5000) <<
         ": " << r.next->services.size() << " services, " <<
         r.next->subchannels.size() << " sub-channels, " <<
-        (ensemble->subchannels.size() - r.leaving.size()) << " of them go on without a gap";
+        (ensemble->subchannels.size() - r.leaving.size()) << " of them go on without a gap, " <<
+        r.replaced.size() << " handed over to their new definition";
     set_reconf_status("announced, applies in six seconds");
     m_reconf = std::move(r);
 }
@@ -1171,7 +1220,9 @@ void DabMultiplexer::leave_before_reconfiguration()
 
     vec_sp_subchannel staying;
     for (auto& sub : ensemble->subchannels) {
-        if (m_reconf->leaving.count(sub->uid)) {
+        const bool handed_over = any_of(m_reconf->replaced.begin(), m_reconf->replaced.end(),
+                [&](const pair<shared_ptr<DabSubchannel>, shared_ptr<DabSubchannel> >& p) { return p.first == sub; });
+        if (m_reconf->leaving.count(sub->uid) and not handed_over) {
             // Its input is closed here, unless the next configuration goes on with it
             const bool goes_on = any_of(m_reconf->next->subchannels.begin(), m_reconf->next->subchannels.end(),
                     [&](const shared_ptr<DabSubchannel>& n) { return n->input == sub->input; });
@@ -1205,6 +1256,13 @@ void DabMultiplexer::apply_reconfiguration()
 {
     Reconfiguration r = std::move(*m_reconf);
     m_reconf.reset();
+
+    for (auto& p : r.replaced) {
+        if (p.first->input and p.second->input) {
+            p.second->input->setFrame(currentFrame, p.second->type == subchannel_type_t::DABPlusAudio);
+            p.second->input->takeOver(p.first->input->framesWaiting());
+        }
+    }
 
     m_config.pt = r.pt;
     /* The services, components and inputs of the old configuration leave the

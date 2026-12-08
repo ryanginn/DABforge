@@ -26,6 +26,8 @@ pub struct Run<'a> {
     pub management_port: u16,
     /// the remote control, a ZeroMQ endpoint ("tcp://127.0.0.1:12722")
     pub remote: String,
+    /// the Count of FIG 0/7 (EN 300 401 clause 6.4.2): without it no FIG 0/7 goes out
+    pub reconfig_counter: Option<u16>,
 }
 
 /// A name of the config: letters, digits, "-" and "_" only.
@@ -160,6 +162,10 @@ pub fn mux_conf(m: &Mux, run: &Run) -> Result<String, String> {
     w.kv("label", q(&m.label));
     w.kv("shortlabel", q(&m.short_label));
     w.kv("local-time-offset", q(m.local_time_offset.as_deref().filter(|v| !v.trim().is_empty()).unwrap_or("auto")));
+    if let Some(n) = run.reconfig_counter {
+        // ODR-DabMux takes it at the start and adds one at every reconfiguration it makes
+        w.kv("reconfig-counter", n % 1024);
+    }
     // one entry for each cluster, type and service that may carry it: switched on and off one by
     // one over the remote control
     let mut clusters: Vec<(String, u8, &str, String)> = Vec::new();
@@ -495,12 +501,22 @@ mod tests {
     }
 
     #[test]
+    fn the_fig_0_7_count_is_written_when_there_is_one() {
+        let m = import_mux(SAMPLE, "main", &mut Vec::new()).unwrap();
+        let feeds = feeds_of(&m);
+        let run = |n| Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into(), reconfig_counter: n };
+        assert!(!mux_conf(&m, &run(None)).unwrap().contains("reconfig-counter"), "no count: no FIG 0/7");
+        assert!(mux_conf(&m, &run(Some(7))).unwrap().contains("reconfig-counter 7"));
+        assert!(mux_conf(&m, &run(Some(1025))).unwrap().contains("reconfig-counter 1"), "ten bits");
+    }
+
+    #[test]
     fn a_mux_goes_out_and_comes_back_the_same() {
         let mut notes = Vec::new();
         let mut m = import_mux(SAMPLE, "main", &mut notes).unwrap();
         m.services[0].label = "Station \"One\"".into();
         let feeds = feeds_of(&m);
-        let text = mux_conf(&m, &Run { feeds: &feeds, management_port: 12720, remote: "tcp://127.0.0.1:12722".into() }).unwrap();
+        let text = mux_conf(&m, &Run { feeds: &feeds, management_port: 12720, remote: "tcp://127.0.0.1:12722".into(), reconfig_counter: None }).unwrap();
         let back = import_mux(&text, "main", &mut Vec::new()).unwrap();
         assert_eq!((back.eid, back.ecc, &back.label, &back.short_label), (m.eid, m.ecc, &m.label, &m.short_label));
         assert_eq!(back.services.len(), 2);
@@ -528,7 +544,7 @@ mod tests {
         m.tist = true;
         m.tist_offset_ms = Some(1500);
         let feeds = feeds_of(&m);
-        let run = Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into() };
+        let run = Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into(), reconfig_counter: None };
         let text = mux_conf(&m, &run).unwrap();
         assert!(text.contains("tist true") && text.contains("tist_offset 1.5"), "{text}");
         assert!(text.contains("tai_clock_offset 37"), "{text}");
@@ -542,7 +558,7 @@ mod tests {
         m.announcements = vec![dabforge_config::AnnouncementSupport { cluster: 1, types: vec!["traffic".into(), "news".into()], services: vec!["one".into()] }];
         m.alarm = true;
         let feeds = feeds_of(&m);
-        let text = mux_conf(&m, &Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into() }).unwrap();
+        let text = mux_conf(&m, &Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into(), reconfig_counter: None }).unwrap();
         for name in [announcement_uid(1, "traffic", "one"), announcement_uid(1, "news", "one"), announcement_uid(255, "alarm", "one")] {
             assert!(text.contains(&format!("{name} {{")), "{name} in\n{text}");
         }
@@ -550,7 +566,7 @@ mod tests {
         assert!(text.contains("clusters \"1\"") && text.contains("Traffic true") && text.contains("News true"));
         // a type not known is an error, not a silent gap
         m.announcements[0].types.push("gossip".into());
-        assert!(mux_conf(&m, &Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into() }).is_err());
+        assert!(mux_conf(&m, &Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into(), reconfig_counter: None }).is_err());
     }
 
     #[test]
@@ -566,7 +582,7 @@ mod tests {
         });
         m.services[0].enabled = false;
         let feeds = feeds_of(&m);
-        let text = mux_conf(&m, &Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into() }).unwrap();
+        let text = mux_conf(&m, &Run { feeds: &feeds, management_port: 1, remote: "tcp://127.0.0.1:2".into(), reconfig_counter: None }).unwrap();
         assert!(text.contains("frequency 220.352") && text.contains("eid 0x3002"), "{text}");
         assert!(text.contains("active false"));
     }

@@ -44,6 +44,57 @@ using namespace std;
 
 namespace Inputs {
 
+/* Whether a frame begins a DAB+ audio superframe: its header fire code (TS 102 563 clause 6.2,
+ * CRC-16 with G(x) = x^16 + x^14 + x^13 + x^12 + x^11 + x^5 + x^3 + x^2 + x + 1 over bytes 2 to 10)
+ * matches. */
+static bool superframe_start(const std::vector<uint8_t>& f)
+{
+    if (f.size() < 11 or all_of(f.begin(), f.begin() + 11, [](uint8_t b) { return b == 0; })) {
+        return false;
+    }
+    uint16_t reg = 0;
+    for (size_t i = 2; i < 11; i++) {
+        for (int k = 7; k >= 0; k--) {
+            const bool fb = ((reg >> 15) & 1) ^ ((f[i] >> k) & 1);
+            reg <<= 1;
+            if (fb) {
+                reg ^= 0x782F;
+            }
+        }
+    }
+    return reg == ((f[0] << 8) | f[1]);
+}
+
+void Edi::takeOver(size_t waiting)
+{
+    /* As many frames as the other input had waiting, give or take two for the start of a
+     * superframe (one in every five frames) */
+    const size_t from = waiting + (m_dabplus ? 2 : 0);
+    size_t dropped = 0;
+    while (m_frames.size() > from) {
+        EdiDecoder::sti_frame_t discard;
+        m_frames.try_pop(discard);
+        dropped++;
+    }
+    m_pending_sti_frame.frame.clear();
+    if (m_dabplus) {
+        EdiDecoder::sti_frame_t f;
+        for (int i = 0; i < 5 and m_frames.try_pop(f); i++) {
+            if (superframe_start(f.frame)) {
+                m_pending_sti_frame = std::move(f);
+                break;
+            }
+            dropped++;
+        }
+    }
+    m_is_prebuffering = m_frames.size() == 0 and m_pending_sti_frame.frame.empty();
+    m_min_fill = SIZE_MAX;
+    m_reads_since_check = 0;
+    etiLog.level(info) << "EDI input " << m_name << " takes over the sub-channel: " <<
+        m_frames.size() + (m_pending_sti_frame.frame.empty() ? 0 : 1) << " frames waiting (the other input had " <<
+        waiting << "), " << dropped << " older ones left out";
+}
+
 constexpr size_t TCP_BLOCKSIZE = 2048;
 
 Edi::Edi(const std::string& name, const dab_input_edi_config_t& config) :
@@ -195,6 +246,9 @@ size_t Edi::readFrame(uint8_t *buffer, size_t size)
             }
             m_stats.notifyPeakLevels(m_pending_sti_frame.audio_levels.left, m_pending_sti_frame.audio_levels.right);
 
+            if (m_dabplus and superframe_start(m_pending_sti_frame.frame)) {
+                m_superframe_phase = m_cif % 5;
+            }
             copy(m_pending_sti_frame.frame.begin(),
                     m_pending_sti_frame.frame.end(),
                     buffer);
@@ -258,6 +312,9 @@ size_t Edi::readFrame(uint8_t *buffer, size_t size)
                 m_min_fill = SIZE_MAX;
             }
 
+            if (m_dabplus and superframe_start(sti.frame)) {
+                m_superframe_phase = m_cif % 5;
+            }
             copy(sti.frame.cbegin(), sti.frame.cend(), buffer);
             m_size_mismatch_printed = false;
             return size;
@@ -472,7 +529,9 @@ void Edi::m_new_sti_frame_callback(EdiDecoder::sti_frame_t&& sti) {
         // We should not wait here, because we want the complete input buffering
         // happening inside m_frames. Using the blocking function is only a protection
         // against runaway memory usage if something goes wrong in the consumer.
-        m_frames.push_wait_if_full(std::move(sti), m_max_frames_overrun * 2);
+        /* At least 300 frames: an input opened ahead of a multiplex reconfiguration
+         * is not read for six seconds (250 frames) and must not hold its sender up */
+        m_frames.push_wait_if_full(std::move(sti), std::max<size_t>(m_max_frames_overrun * 2, 300));
     }
 }
 

@@ -75,6 +75,8 @@ class Edi : public InputBase, public RemoteControllable {
         virtual size_t readFrame(uint8_t *buffer, size_t size, std::time_t seconds, int utco, uint32_t tsta);
         virtual int setBitrate(int bitrate);
         virtual void close();
+        virtual size_t framesWaiting() const { return m_frames.size(); }
+        virtual void takeOver(size_t waiting);
 
         /* Remote control */
         virtual void set_parameter(const std::string& parameter, const std::string& value);

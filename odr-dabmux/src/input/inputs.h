@@ -87,11 +87,30 @@ class InputBase {
         void setBufferManagement(BufferManagement bm) { m_bufferManagement = bm; }
         BufferManagement getBufferManagement() const { return m_bufferManagement; }
 
+        /* For a multiplex reconfiguration that hands a sub-channel over from the input of its
+         * old definition to the input of the new one (DabMultiplexer):
+         * - the CIF count of the frame read next, and whether the frames are DAB+ (superframes
+         *   of five frames, the first with a fire code), told before every read;
+         * - the frames waiting to be read;
+         * - the CIF count modulo 5 at which the last superframe read began (-1: none seen);
+         * - takeOver(): start with the frame that follows on what the other input still holds.
+         *   The two carry the same sound encoded twice and sent at the same time: this one
+         *   keeps as many frames as the other has waiting, moved to the start of a superframe,
+         *   and needs no prebuffering. */
+        void setFrame(uint64_t cif, bool dabplus) { m_cif = cif; m_dabplus = dabplus; }
+        virtual size_t framesWaiting() const { return 0; }
+        int superframePhase() const { return m_superframe_phase; }
+        virtual void takeOver(size_t /*waiting*/) {}
+
     protected:
         InputBase() {}
 
         std::atomic<BufferManagement> m_bufferManagement = ATOMIC_VAR_INIT(BufferManagement::Prebuffering);
         std::chrono::milliseconds m_tist_delay;
+
+        uint64_t m_cif = 0;
+        bool m_dabplus = false;
+        std::atomic<int> m_superframe_phase = ATOMIC_VAR_INIT(-1);
 };
 
 };

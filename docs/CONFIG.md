@@ -23,8 +23,12 @@ A saved config is applied without stopping anything it leaves as it is:
   gap of about half a second then, and the answer says so.
 - Names, programme types, linking, announcements, the programme guide, text and slides, alerts,
   users: at once, nothing is heard.
-- A station whose bitrate, protection or codec changed has a short gap, it alone. One whose
+- A station whose bitrate, protection or codec changed goes on in its new form from the start of
+  one of its superframes: no silence, the sound may jump ahead by less than a second. One whose
   stream or delay changed starts anew (a few seconds).
+- Every change counts in FIG 0/7 (EN 300 401 clause 6.4.2): radios that find the count they
+  stored know that nothing else changed. The count of each mux is kept in `dabforge.fig07` beside
+  the config, so the same config keeps its count when DABforge starts again.
 - Outputs that are added or removed do not touch the others.
 - The sub-channel number of every station on a mux is written into the config when it is saved,
   so that taking one station off does not renumber (and interrupt) the others.

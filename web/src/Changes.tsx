@@ -179,7 +179,7 @@ export function Changes({ go }: { go: (p: string) => void }) {
                 <span className="hint">The previous file is kept in the history folder.</span>
               </div>
               <div className="changes-note">
-                Applying changes it while everything runs. <b>What you did not change plays on without a gap.</b> A mux whose stations or sub-channels change tells radios six seconds ahead and then moves to it. A station whose stream, bitrate or protection changed has a short gap.
+                Applying changes it while everything runs. <b>What you did not change plays on without a gap.</b> A mux whose stations or sub-channels change tells radios six seconds ahead and then moves to it. A station whose bitrate or protection changed goes on in its new form from the start of a superframe; one whose stream changed starts anew (a short gap).
               </div>
               {left > 0 && <div className="changes-note">Radios are still being told about the last change: {left} s.</div>}
               {failed && <div className="changes-note bad">{failed}</div>}
@@ -212,7 +212,14 @@ export function Changes({ go }: { go: (p: string) => void }) {
               ))}
               <div className="changes-foot">
                 <span className="grow" />
-                <button className="btn" onClick={() => (setDone(null), setOpen(false))}>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    // while radios are still being told, the countdown stays on the button
+                    if (left === 0) setDone(null)
+                    setOpen(false)
+                  }}
+                >
                   Close
                 </button>
               </div>

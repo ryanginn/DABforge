@@ -195,6 +195,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             // looks made of a web page: their folder, and the browser that draws them
             let looks = cfg.looks_dir.as_deref().filter(|d| !d.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| config.parent().unwrap_or(Path::new(".")).join("looks"));
             dabforge_sls::html::set_dir(looks.clone());
+            muxrt::odr::fig07::keep_in(config.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")));
             match browser::program() {
                 Some(p) => browser::install(p),
                 None if !dabforge_sls::html::looks().is_empty() => eprintln!("looks in {}: no Chromium here to draw them, the built-in looks draw their slides", looks.display()),

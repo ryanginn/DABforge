@@ -37,18 +37,27 @@ What happens:
    afterwards. Its input is opened at once, so that it has buffered when the
    new configuration applies (unless its address is still held by the
    sub-channel it replaces: then when that one has left).
-3. For 249 frames (just under six seconds) the change is announced in the FIC:
+   An audio sub-channel that keeps its name but is defined anew (another
+   bitrate, protection or input) is **handed over**: the old definition stays
+   in the frames up to the change, and the new input starts with the frame
+   that follows on what the old one still held (it keeps as many frames as the
+   old one had waiting, both carry the same sound encoded twice), at the start
+   of a DAB+ superframe and without a frame of zeros.
+3. For 245 to 249 frames (just under six seconds) the change is announced in the FIC:
    FIG 0/0 carries the change flags and the occurrence change (the lower part
    of the CIF count at which the new configuration applies), and the MCI of
    the new configuration (FIG 0/1, 0/2, 0/3, 0/8) is sent with the C/N flag
-   set, beside the current one.
-4. 15 frames before the change, the sub-channels that end (removed, redefined
-   or moved) leave the ETI and EDI frames, so that what the time interleaver
+   set, beside the current one. When a DAB+ sub-channel is handed over, the
+   change falls on the start of one of its superframes (TS 102 563 clause 8).
+4. 15 frames before the change, the sub-channels that end (removed, or
+   redefined without being handed over) leave the ETI and EDI frames, so that what the time interleaver
    still holds of them is transmitted before their capacity units are used
    anew (ETS 300 799 annex E). The FIC still describes them until the change.
 5. At the announced CIF count the new configuration is the current one: the
    frames carry the new sub-channels, the FIC describes the new configuration,
    and the FIG 0/7 Count (when enabled with `reconfig-counter`) has gone up.
+   A sub-channel handed over goes on in its new form: no silence, its sound
+   may move by about a tenth of a second.
 
 If the new sub-channels do not fit into the gaps that are free, the multiplex
 is packed anew in the order of the file. Every sub-channel moves then, and
@@ -63,8 +72,14 @@ did not change, take new services into their list and drop removed ones
 notice at their next scan.
 
 A change of the sub-channel organisation changes the stream characterisation
-of the ETI/EDI frames, and the modulator has to follow it frame by frame.
-Measured with ODR-DabMod 3.2.1 (ETI with a sub-channel removed, modulated, the
+of the ETI/EDI frames, and the modulator has to follow it frame by frame. The
+ODR-DabMod in `odr-dabmod/` of this repository does: it keeps the time
+interleaver of every sub-channel (by its SubChId) going across the change, so
+nothing is lost on a sub-channel that stays (see
+`odr-dabmod/doc/RECONFIGURATION.md`). Stock ODR-DabMod 3.2.1 with an EDI input
+stops at the first frame of the new configuration ("EDI: MST data length
+inconsistent with FIC") and transmits nothing until it is started again.
+Measured with stock ODR-DabMod 3.2.1 and an ETI input (ETI with a sub-channel removed, modulated, the
 signal decoded again): the modulator follows, receivers stay locked, the
 service list is right afterwards, and a service whose sub-channel did not
 change loses about 0.3 to 0.5 s of audio at the instant of the change, because

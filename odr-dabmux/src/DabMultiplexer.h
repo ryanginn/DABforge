@@ -144,6 +144,11 @@ class DabMultiplexer : public RemoteControllable {
             /* Sub-channels of the next configuration whose input can only be
              * opened once the one that holds its address has left */
             vec_sp_subchannel open_late;
+            /* An audio sub-channel defined anew (another bitrate, protection or
+             * place): the old definition stays in the frames up to the new
+             * configuration, whose input then goes on where the old one
+             * stopped, at the start of a superframe (TS 102 563 clause 8) */
+            std::vector<std::pair<std::shared_ptr<DabSubchannel>, std::shared_ptr<DabSubchannel> > > replaced;
         };
         std::optional<Reconfiguration> m_reconf;
         std::atomic<bool> m_reconfigure_requested = false;

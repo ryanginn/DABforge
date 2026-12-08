@@ -1249,7 +1249,7 @@ mod tests {
         // the stream comes as fast as it is played, the delay held
         ring.lock().push(&vec![0.4; 2 * 9600], 1 << 24);
         let mut out = Vec::new();
-        let mut round = |p: &mut Playout, out: &mut Vec<f32>| {
+        let round = |p: &mut Playout, out: &mut Vec<f32>| {
             ring.lock().push(&vec![0.4; 2 * 5760], 1 << 24);
             out.extend(p.take(5760).0.iter().map(|&s| f32::from(s) / 32767.0));
         };
