@@ -52,7 +52,7 @@ container, a web UI for everything, nothing else to install.
   a receiver in the browser ([MagicDAB](https://github.com/techkrzysiek/MagicDAB)) to hear and see
   what is on air.
 - **Bridge** for a transmitter site: EDI in over a link that loses packets, ETI over ZeroMQ out.
-- **Import** of an existing ODR-DabMux setup (its mux.conf and the compose file of its encoders),
+- **Import** of an existing ODR-DabMux setup (its mux.conf and the compose file or the Supervisor programs of its encoders),
   and of the SI.xml of its programme guide (ODR-SPI-Generator, hybridspi): from the command line or
   in the web UI (Settings, Import).
 - **SwiftLink (MPBNL)**: a station's radio text with DL Plus and its slides taken straight from its
@@ -67,7 +67,7 @@ scripts around them for the song titles, the slides and the programme guide. DAB
 that in one process with one config. It speaks what the others speak (EDI, ETI, ZeroMQ), so it
 stands in front of the same modulators (ODR-DabMod, EasyDAB) and next to the tools you have: an
 encoder of yours can still feed a mux, and `dabforge import` reads an ODR-DabMux setup with the
-compose file of its encoders.
+compose file or the Supervisor programs of its encoders.
 
 ## Install
 

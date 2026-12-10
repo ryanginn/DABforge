@@ -1,7 +1,10 @@
 # Configuration
 
 One TOML file. `dabforge check FILE` validates it, `dabforge run FILE` runs it.
-`dabforge import --mux-conf mux.conf --compose docker-compose.yml` writes one from an ODR setup.
+`dabforge import --mux-conf mux.conf --compose docker-compose.yml` writes one from an ODR setup
+(`--supervisor odr.conf` instead takes the encoders from the `[program:…]` sections of
+Supervisor: odr-audioenc with its input, bitrate and outputs, the odr-padenc of its PAD socket
+with its DLS file).
 
 The web UI (Config) edits every part of it as forms or as TOML text; each change is checked as you
 type. Saving keeps the previous file in `<name>.history/` (last 50); "Apply now" in the UI (or

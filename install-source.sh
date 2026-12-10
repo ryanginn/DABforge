@@ -14,7 +14,8 @@
 #   --with-dabmod       also build ODR-DabMod (the modulator, with SoapySDR) into /usr/local/bin
 #   --with-chromium     also install Chromium, for slide looks made of a web page
 #   --mux-conf FILE     on the first install: take in an existing ODR-DabMux config ...
-#   --compose FILE        ... with the docker-compose file of its encoders,
+#   --compose FILE        ... with the docker-compose file of its encoders
+#   --supervisor FILE         (or the Supervisor .conf that runs them),
 #   --si-xml FILE         ... and the SI.xml of its programme guide (ODR-SPI-Generator)
 #   --mux-id ID         the id the imported mux gets (default: main)
 #   --uninstall         remove the program and the service, keep the config
@@ -60,7 +61,7 @@ while [ $# -gt 0 ]; do
         --with-dabmod) DABMOD=1 ;;
         --with-chromium) CHROMIUM=1 ;;
         --mux-conf) MUXCONF=$(abspath "$2"); shift ;;
-        --compose) COMPOSE=$(abspath "$2"); shift ;;
+        --compose|--supervisor) COMPOSE=$(abspath "$2"); shift ;;
         --si-xml) SIXML=$(abspath "$2"); shift ;;
         --mux-id) MUXID=$2; shift ;;
         --uninstall) UNINSTALL=1 ;;
@@ -247,7 +248,7 @@ if [ -n "$FIRST" ]; then
 fi
 say ""
 say "Config:   $DATA/dabforge.toml (the web UI edits it)"
-say "Import:   Settings, Import in the web UI: an ODR-DabMux mux.conf (and compose file), an SI.xml"
+say "Import:   Settings, Import in the web UI: an ODR-DabMux mux.conf (and compose file or Supervisor .conf), an SI.xml"
 say "Log:      journalctl -u dabforge -f"
 say "Update:   run this script again"
 [ -z "$DABMOD" ] || say "Modulator: /usr/local/bin/odr-dabmod (point it at an ETI or EDI output of a mux)"
