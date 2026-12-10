@@ -137,16 +137,26 @@ rotate_s = 12
 # url = "https://titler.example/dls"   # ready text from the station's own generator, sent as it is;
                                        # while it does not answer the last text stays (none yet: no text)
 # file = "/data/dls.txt"               # or from a file (one line)
+# [station.dls.swiftlink]              # or the text of the station's SwiftLink (MPBNL), DL Plus and
+# server = "https://streaming.mpbnl.nl" # all, the moment it changes (pair it in the web UI: the code
+# token = "…"                          # the station gives becomes the token; keep the config private)
+# circuit = "…"                        # its DLS circuit
 silence_text = "Back soon"   # sent instead of everything else after silence_after_s of silence
 silence_after_s = 60
 dl_plus = true               # tags artist and title; texts that are no song go out as "no item"
 
 [station.sls]
-style = "split"              # the look of the song slide, built in or a web page (docs/LOOKS.md)
+style = "split"              # the look of the song slide, built in or a web page (docs/LOOKS.md);
+                             # also the SwiftLink designs (sl-default, sl-poster, sl-modern, …) and
+                             # the DAB SLS Generator look (sls-generator), see docs/SWIFTLINK.md
 logo = "/data/one.png"       # a file that is not there is named by `dabforge check` and in the web UI
 silence_title = "A break in the programme"   # a slide of its own while the station is silent,
 silence_text = "We are back soon"            # in place of the song and the notices
 silence_after_s = 60         # default: silence_after_s of the text, else 60
+# [station.sls.swiftlink]    # the slides of the station's SwiftLink (MPBNL) instead of those drawn
+# server = "https://streaming.mpbnl.nl"   # here, with their category and click-through link
+# token = "…"
+# circuit = "…"              # its slideshow circuit
 
 [[station.fm]]               # the same programme on FM: radios are told to follow it there
 mhz = 101.4

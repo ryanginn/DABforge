@@ -7,6 +7,7 @@ import { AboutPage } from './cfg/about'
 import { LoginsPage } from './cfg/pages'
 import { placeRoute } from './cfg/model'
 import { Card, Row, Seg } from './cfg/ui'
+import { ImportPage } from './cfg/import'
 import { merge3, same } from './merge'
 import { changesOf } from './Changes'
 
@@ -363,6 +364,7 @@ function ProblemsPage() {
 export const SETTINGS_TABS: [string, string][] = [
   ['logins', 'Logins'],
   ['text', 'Config as text'],
+  ['import', 'Import'],
   ['problems', 'Problems'],
   ['about', 'Version'],
 ]
@@ -384,6 +386,7 @@ export function SettingsPage({ tab, go }: { tab: string; go: (p: string) => void
       <ConfigBanners />
       {cur === 'logins' && <LoginsPage />}
       {cur === 'text' && <TextPage />}
+      {cur === 'import' && <ImportPage />}
       {cur === 'problems' && <ProblemsPage />}
       {cur === 'about' && <AboutPage />}
     </div>

@@ -1249,9 +1249,31 @@ pub struct Dls {
     pub silence_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub silence_after_s: Option<u32>,
+    /// The whole text (with its DL Plus tags) from a circuit of SwiftLink (MPBNL), sent as it is
+    /// instead of everything above but the silence text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swiftlink: Option<SwiftLink>,
     /// Settings an import found and DABforge has no place for: kept as they were.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub legacy: BTreeMap<String, String>,
+}
+
+/// A circuit of a station's SwiftLink (MPBNL): the DLS text or the slides it makes for a
+/// multiplex. The station gives a pairing code; redeemed once (in the web UI, or
+/// `POST /api/swiftlink/redeem`) it becomes the token below. DABforge keeps one request open to
+/// the server for it, which answers the moment the circuit has something new.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwiftLink {
+    /// e.g. "https://streaming.mpbnl.nl"
+    pub server: String,
+    /// the link's token, from the pairing code (a credential: keep the config private)
+    pub token: String,
+    /// id of the circuit (its DLS circuit for the text, its slideshow circuit for the slides)
+    pub circuit: String,
+    /// the station and the circuit as SwiftLink names them, for the web UI
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// The programme guide (SPI) a mux makes from its stations.
@@ -1593,6 +1615,10 @@ pub struct Sls {
     /// Seconds of silence before it shows (default: `silence_after_s` of the text, else 60).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub silence_after_s: Option<u32>,
+    /// The slides of a slideshow circuit of SwiftLink (MPBNL), sent as they come (with their
+    /// category and link) instead of the slides drawn here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swiftlink: Option<SwiftLink>,
     /// Settings an import found and DABforge has no place for: kept as they were.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub legacy: BTreeMap<String, String>,

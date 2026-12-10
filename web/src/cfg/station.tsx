@@ -8,6 +8,7 @@ import { getAt, slug, useEd, type J, type Path } from '../cfgkit'
 import { Detail } from '../layout'
 import type { Data } from '../pages'
 import { CHANNELS, FILTERS, cuOf, nextSubch, planOf } from './model'
+import { SwiftLinkRows, SWIFTLINK_SERVER } from './swiftlink'
 import { Card, ChipsF, ColorF, NumF, OptToggle, ProtSel, RatePad, Row, Seg, TextF, TogF, Toggle, VarsRow, putPad, riskyCarriage } from './ui'
 
 type Go = (page: string) => void
@@ -172,6 +173,7 @@ const TEXT_SOURCES: [string, string, string][] = [
   ['song', 'Song and my texts', 'DABforge writes it from the song playing and the texts below'],
   ['url', "Station's generator", 'ready text fetched from a web address, sent as it is'],
   ['file', 'A file', 'ready text read from a file on this server, sent as it is'],
+  ['swiftlink', 'SwiftLink (MPBNL)', "the station's text from its SwiftLink, DL Plus and all, the moment it changes"],
 ]
 
 /** In what order the texts go out, drawn to scale. */
@@ -201,7 +203,7 @@ function TextTimeline({ d, source }: { d: J; source: string }) {
 export function TextRowsOf({ p, station, problem, fileTexts }: { p: Path; station: string; problem?: string | null; fileTexts?: string[] }) {
   const { cfg, apply } = useEd()
   const d = getAt(cfg, p) ?? {}
-  const source = d.url != null ? 'url' : d.file != null ? 'file' : 'song'
+  const source = d.swiftlink != null ? 'swiftlink' : d.url != null ? 'url' : d.file != null ? 'file' : 'song'
   const choose = (k: string) =>
     apply((c) => {
       const x = getAt(c, p)
@@ -211,6 +213,8 @@ export function TextRowsOf({ p, station, problem, fileTexts }: { p: Path; statio
       } else if (x.url == null) x.url = ''
       if (k !== 'file') delete x.file
       else if (x.file == null) x.file = ''
+      if (k !== 'swiftlink') delete x.swiftlink
+      else x.swiftlink ??= { server: SWIFTLINK_SERVER, token: '', circuit: '' }
     })
   const silence = d.silence_text != null
   return (
@@ -218,6 +222,12 @@ export function TextRowsOf({ p, station, problem, fileTexts }: { p: Path; statio
       <div className="set-row wide">
         <OptionCards value={source} options={TEXT_SOURCES} onChange={choose} />
       </div>
+      {source === 'swiftlink' && (
+        <>
+          <SwiftLinkRows p={p} module="dab_dls" other={p[p.length - 1] === 'dls' ? [...p.slice(0, -1), 'sls'] : undefined} />
+          {problem && <Row label="" hint={<span className="bad-text">{problem}</span>}><span /></Row>}
+        </>
+      )}
       {source === 'url' && (
         <Row label="Address of the text" hint={problem ? <span className="bad-text">{problem}: the last text stays; nothing is sent when none has come yet</span> : 'plain text; DABforge sends what it gets'}>
           <TextF p={[...p, 'url']} ph="https://titler.example/dls" />

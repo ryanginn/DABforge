@@ -4,6 +4,15 @@
   License 1.1, the licence texts next to them in `crates/sls/fonts/`): the fonts of the slides, built
   into the program. The logo wordmark is generated from the outlines of Montserrat
   (`tools/make-logo.py`).
+- **Bebas Neue**, **Roboto Condensed**, Poppins Regular and Oswald SemiBold (SIL Open Font License
+  1.1, licence texts in `crates/sls/fonts/`): the fonts of the SwiftLink layouts and of the DAB SLS
+  Generator look.
+- **SwiftLink slide layouts** (MPBNL, `dab-artist-slides`): the 27 song designs in
+  `crates/sls/layouts/layouts.json`, drawn by `crates/sls/src/layouts.rs`, a port of its renderer.
+  Its own default faces (font1.ttf, font2.ttf: Proxima Nova, a commercial font) are not included:
+  Montserrat stands in for them.
+- **DAB SLS Generator** (github.com/mrwish7/DAB-SLS-Generator): the `sls-generator` look follows its
+  slide (cover on a blur of itself, the logo beside it, artist and title on a black bar).
 - **Figtree** and **JetBrains Mono** (SIL Open Font License 1.1): the fonts of the web UI, built into it
   from the `@fontsource-variable` packages.
 - **DABcast** (github.com/DABodr/DABcast-diffusion-software, AGPL-3.0): feature ideas (monitoring states,

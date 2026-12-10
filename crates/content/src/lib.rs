@@ -8,6 +8,7 @@ pub mod journaline;
 pub mod nowplaying;
 pub mod radiodns;
 pub mod spi;
+pub mod swiftlink;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
@@ -163,6 +164,16 @@ pub struct Programme {
     /// songs before, else guessed from the delay of the sound
     air_after_s: f32,
     air_after_measured: bool,
+    /// the text of a DLS circuit of SwiftLink (`dls.swiftlink`), kept by its watcher, and the
+    /// version of it shown
+    swift_text: Option<swiftlink::Slot>,
+    swift_text_seen: Option<swiftlink::Output>,
+    swift_label: Option<Label>,
+    /// the slides of a slideshow circuit of SwiftLink (`sls.swiftlink`): they go out instead of
+    /// the slides drawn here
+    swift_slides: Option<swiftlink::Slot>,
+    swift_slide_seen: Option<swiftlink::Output>,
+    swift_problem: Arc<Mutex<Option<String>>>,
 }
 
 /// Fetch the station's text every `every`; the last good text stays on a failure. Ends with the
@@ -254,6 +265,16 @@ impl Programme {
                 slot
             })
         });
+        let swift_problem: Arc<Mutex<Option<String>>> = Arc::default();
+        let watch = |c: Option<&dabforge_config::SwiftLink>| {
+            c.filter(|c| !c.token.trim().is_empty() && !c.circuit.trim().is_empty()).map(|c| {
+                let slot: swiftlink::Slot = Arc::default();
+                swiftlink::spawn(c.clone(), Arc::downgrade(&slot), swift_problem.clone());
+                slot
+            })
+        };
+        let swift_text = watch(dls.swiftlink.as_ref());
+        let swift_slides = watch(sls.as_ref().and_then(|s| s.swiftlink.as_ref()));
         Self {
             vars: Default::default(),
             dls,
@@ -291,6 +312,12 @@ impl Programme {
             next: None,
             air_after_s: 0.0,
             air_after_measured: false,
+            swift_text,
+            swift_text_seen: None,
+            swift_label: None,
+            swift_slides,
+            swift_slide_seen: None,
+            swift_problem,
         }
     }
 
@@ -409,6 +436,10 @@ impl Programme {
         let mut out = Vec::new();
         if let Some(t) = self.silence_now() {
             return vec![self.text_label(t)];
+        }
+        // the text of SwiftLink as it comes, tags and all; nothing until it came
+        if self.swift_text.is_some() {
+            return self.swift_label.clone().filter(|l| !l.text.is_empty()).into_iter().collect();
         }
         if let Some(t) = &self.shown_url_text {
             out.push(self.own_label(t));
@@ -645,6 +676,10 @@ impl Programme {
     }
 
     fn set_slide(&self, jpeg: Option<Vec<u8>>, kind: &str) {
+        // the slides come from SwiftLink: none drawn here goes out
+        if self.swift_slides.is_some() {
+            return;
+        }
         // while the station is silent its slide of the silence stays: what is made meanwhile
         // shows when the sound is back
         if self.silence_shown && kind != "silence" {
@@ -698,7 +733,7 @@ impl Programme {
             }
         }
         // the station's own text, and the silence text: shown at once when they change
-        let problem = self.url_problem.lock().clone();
+        let problem = self.url_problem.lock().clone().or_else(|| self.swift_problem.lock().clone());
         if self.status.lock().error != problem {
             self.status.lock().error = problem;
         }
@@ -718,8 +753,44 @@ impl Programme {
                 self.show_label(l);
             }
         }
+        // SwiftLink: a new text shows at once (and names the song, for the slides drawn here when
+        // the station has no other source of it); a new slide goes out at once
+        let mut swift_item = None;
+        let swift_now = self.swift_text.as_ref().map(|s| s.lock().clone());
+        if let Some(now_text) = swift_now {
+            if now_text != self.swift_text_seen {
+                self.swift_label = now_text.as_ref().map(|o| swiftlink::label_of(&o.data));
+                self.swift_text_seen = now_text;
+                if self.source.is_none() {
+                    swift_item = Some(match self.swift_label.as_ref().and_then(swiftlink::song_of) {
+                        Some((artist, title)) => Item { artist, title, ..Default::default() },
+                        None => Item { title: self.swift_label.as_ref().map(|l| l.text.clone()).unwrap_or_default(), ..Default::default() },
+                    })
+                    .filter(|i| self.item.as_ref() != Some(i));
+                }
+                self.rotation = 0;
+                self.next_rotate = now + Duration::from_secs(u64::from(self.dls.rotate_s.unwrap_or(12).max(2)));
+                match self.frames().into_iter().next() {
+                    Some(l) => self.show_label(l),
+                    None => {
+                        self.pad.lock().clear_label();
+                        self.status.lock().label.clear();
+                    }
+                }
+            }
+        }
+        let swift_slide = self.swift_slides.as_ref().map(|s| s.lock().clone());
+        if let Some(slide) = swift_slide {
+            if slide != self.swift_slide_seen {
+                let s = slide.as_ref().and_then(|o| Slide::new(o.data.clone(), o.slide_params()));
+                self.pad.lock().set_slide(s);
+                self.note_slide(slide.as_ref().map(|o| o.data.clone()), "swiftlink");
+                self.swift_slide_seen = slide;
+            }
+        }
+        let swift_sls = self.swift_slides.is_some();
         // the slide of the silence, instead of the song and the notices while it lasts
-        let quiet = self.silence_slide_due();
+        let quiet = !swift_sls && self.silence_slide_due();
         if quiet && !self.silence_shown {
             // what went ahead for the next song is dropped with the slide on air
             if let Some(n) = self.next.as_mut() {
@@ -740,9 +811,9 @@ impl Programme {
             let every = self.sls.as_ref().and_then(|s| s.notice_every_s).unwrap_or(180);
             self.notice_next = now + Duration::from_secs(u64::from(every));
         }
-        let first = self.status.lock().slide.is_none() && self.song_slide.is_none();
+        let first = !swift_sls && self.status.lock().slide.is_none() && self.song_slide.is_none();
         // new item: from its source, or read out of the station's own text when that changed
-        let mut new_item = self.source.as_mut().and_then(|s| s.poll(now));
+        let mut new_item = self.source.as_mut().and_then(|s| s.poll(now)).or(swift_item);
         if self.titles_from_text && text_changed {
             if let Some(t) = &self.shown_url_text {
                 new_item = Some(Item::from_text(t));
@@ -751,7 +822,7 @@ impl Programme {
         if let Some(item) = new_item {
             let item = self.filtered(item);
             let needs_artist = true;
-            let changes_slide = item.is_song() || !needs_artist || first;
+            let changes_slide = !swift_sls && (item.is_song() || !needs_artist || first);
             if self.item.as_ref() != Some(&item) {
                 self.item_toggle = !self.item_toggle;
             }
@@ -795,7 +866,7 @@ impl Programme {
                 self.status.lock().item = None;
                 self.rotation = 0;
                 self.next_rotate = now;
-                if self.sls.is_some() {
+                if self.sls.is_some() && !swift_sls {
                     self.song_slide = Some(self.station_slide());
                     self.set_slide(self.song_slide.clone(), "station");
                 }
@@ -815,7 +886,7 @@ impl Programme {
             self.next_rotate = now + Duration::from_secs(u64::from(self.dls.rotate_s.unwrap_or(12).max(2)));
         }
         // the clock look shows the minute: drawn again when it changes
-        if self.style.kind == "clock" && self.sls.as_ref().is_some_and(|s| s.template.is_none()) {
+        if (self.style.kind == "clock" || dabforge_sls::layouts::uses_clock(&self.style.kind)) && !swift_sls && self.sls.as_ref().is_some_and(|s| s.template.is_none()) {
             let minute = local_clock().0;
             if self.clock_minute.as_deref() != Some(minute.as_str()) {
                 let had = self.clock_minute.replace(minute).is_some();
@@ -830,8 +901,11 @@ impl Programme {
             }
         }
         // notices
-        if let Some((hold, every)) =
-            self.sls.as_ref().filter(|s| !self.silence_shown && (!s.notices.is_empty() || !s.notice_lines.is_empty())).map(|s| (s.notice_hold_s.unwrap_or(20), s.notice_every_s.unwrap_or(180)))
+        if let Some((hold, every)) = self
+            .sls
+            .as_ref()
+            .filter(|s| !swift_sls && !self.silence_shown && (!s.notices.is_empty() || !s.notice_lines.is_empty()))
+            .map(|s| (s.notice_hold_s.unwrap_or(20), s.notice_every_s.unwrap_or(180)))
         {
             let hold = Duration::from_secs(u64::from(hold));
             let every = Duration::from_secs(u64::from(every));
@@ -1140,5 +1214,90 @@ mod ahead_tests {
         a.run(30.0);
         assert_eq!(a.state(), None);
         assert_eq!(a.pad.lock().held(), None);
+    }
+}
+
+#[cfg(test)]
+mod swiftlink_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    /// A SwiftLink server for one request: it answers with a DLS text and a slide.
+    fn server() -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for conn in l.incoming() {
+                let mut c = conn.unwrap();
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut len = 0usize;
+                let mut path = String::new();
+                loop {
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    if path.is_empty() {
+                        path = line.clone();
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; len];
+                r.read_exact(&mut body).unwrap();
+                let asked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                let since = asked["links"][0]["since"]["d1"].as_i64().or(asked["links"][0]["since"]["s1"].as_i64()).unwrap();
+                if since >= 0 {
+                    // nothing newer: hold the request as the server does
+                    std::thread::sleep(Duration::from_secs(5));
+                }
+                let dls = "##### parameters { #####\nDL_PLUS=1\nDL_PLUS_ITEM_TOGGLE=0\nDL_PLUS_ITEM_RUNNING=1\nDL_PLUS_TAG=4 0 3\nDL_PLUS_TAG=1 7 7\n##### parameters } #####\nAbba - Waterloo";
+                let jpeg = dabforge_sls::encode_jpeg(&image::RgbImage::new(320, 240), 20_000);
+                let enc = |b: &[u8]| {
+                    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                    let mut s = String::new();
+                    for ch in b.chunks(3) {
+                        let n = (u32::from(ch[0]) << 16) | (u32::from(*ch.get(1).unwrap_or(&0)) << 8) | u32::from(*ch.get(2).unwrap_or(&0));
+                        for i in 0..4 {
+                            s.push(if i <= ch.len() { A[((n >> (18 - 6 * i)) & 63) as usize] as char } else { '=' });
+                        }
+                    }
+                    s
+                };
+                let answer = serde_json::json!({ "links": [{ "token": "t", "ok": true, "circuits": [
+                    { "id": "d1", "module": "dab_dls", "version": 3, "enabled": true, "data": enc(dls.as_bytes()) },
+                    { "id": "s1", "module": "dab_sls", "version": 7, "enabled": true, "data": enc(&jpeg), "type": "image/jpeg", "ext": "jpg",
+                      "link": "https://example.com/song", "category": { "title": "Music", "categoryId": 2, "slideId": 1 } },
+                ]}]})
+                .to_string();
+                assert!(path.starts_with("POST /api/mux/watch"));
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn text_and_slides_come_from_swiftlink() {
+        let url = server();
+        let link = |circuit: &str| Some(dabforge_config::SwiftLink { server: url.clone(), token: "t".into(), circuit: circuit.into(), name: None });
+        let dls = Dls { swiftlink: link("d1"), ..Default::default() };
+        let sls = Sls { swiftlink: link("s1"), style: Some("sls-generator".into()), ..Default::default() };
+        let pad = Arc::new(Mutex::new(PadEncoder::new(40).unwrap()));
+        let mut p = Programme::new(Some(dls), Some(sls), None, pad.clone());
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) && (p.status.lock().slide.is_none() || p.status.lock().label.is_empty()) {
+            p.tick(Instant::now());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let st = p.status.lock().clone();
+        assert_eq!(st.label, "Abba - Waterloo");
+        assert_eq!(st.slide_kind, "swiftlink");
+        let l = pad.lock().label().cloned().unwrap();
+        assert_eq!(l.tags.len(), 2);
+        // the song named by the tags drives the slides here when there is no other source
+        assert_eq!(st.item.map(|i| (i.artist, i.title)), Some(("Abba".to_string(), "Waterloo".to_string())));
     }
 }

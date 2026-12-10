@@ -278,3 +278,84 @@ mod tests {
         assert_eq!(read_name(&msg, 23), Some(("www.a.example".into(), 29)));
     }
 }
+
+/// A service of an SI document (TS 102 818) as another programme-guide generator wrote it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SiService {
+    /// from its first DAB bearer ("dab:<gcc>.<eid>.<sid>.<scids>")
+    pub sid: u32,
+    pub eid: Option<u16>,
+    pub short_name: Option<String>,
+    pub medium_name: Option<String>,
+    pub long_name: Option<String>,
+    pub description: Option<String>,
+    /// (url as written, width, height)
+    pub logos: Vec<(String, u32, u32)>,
+    /// web addresses of its streams (`<bearer id="http…">`)
+    pub streams: Vec<String>,
+}
+
+/// The services of an SI.xml (ODR-SPI-Generator, hybridspi, a RadioDNS server).
+pub fn parse_si(xml: &str) -> Vec<SiService> {
+    let mut out = Vec::new();
+    for block in xml.split("<service").skip(1) {
+        if !block.starts_with(|c: char| c.is_whitespace() || c == '>') {
+            continue;
+        }
+        let block = block.split("</service>").next().unwrap_or(block);
+        let mut s = SiService::default();
+        for t in tags(block, "bearer") {
+            let Some(id) = attr(t, "id") else { continue };
+            if let Some(rest) = id.strip_prefix("dab:") {
+                let p: Vec<&str> = rest.split('.').collect();
+                if s.sid == 0 && p.len() >= 3 {
+                    s.sid = u32::from_str_radix(p[2], 16).unwrap_or(0);
+                    s.eid = u16::from_str_radix(p[1], 16).ok();
+                }
+            } else if id.starts_with("http") {
+                s.streams.push(id);
+            }
+        }
+        if s.sid == 0 {
+            continue;
+        }
+        s.short_name = element_text(block, "shortName");
+        s.medium_name = element_text(block, "mediumName");
+        s.long_name = element_text(block, "longName");
+        s.description = element_text(block, "shortDescription").or_else(|| element_text(block, "longDescription"));
+        for t in tags(block, "multimedia") {
+            let Some(url) = attr(t, "url") else { continue };
+            let size = match attr(t, "type").as_deref() {
+                Some("logo_colour_square") => Some((32, 32)),
+                Some("logo_colour_rectangle") => Some((112, 32)),
+                _ => attr(t, "width").and_then(|w| w.parse().ok()).zip(attr(t, "height").and_then(|h| h.parse().ok())),
+            };
+            if let Some((w, h)) = size {
+                s.logos.push((url, w, h));
+            }
+        }
+        out.push(s);
+    }
+    out
+}
+
+#[cfg(test)]
+mod si_tests {
+    #[test]
+    fn an_si_document_of_another_generator_reads() {
+        let xml = r#"<?xml version="1.0"?><serviceInformation><services><service>
+            <shortName>Radio</shortName><mediumName>Radio One</mediumName>
+            <mediaDescription><shortDescription><![CDATA[The best & more]]></shortDescription></mediaDescription>
+            <mediaDescription><multimedia url="logos/r1_32.png" type="logo_colour_square"/></mediaDescription>
+            <mediaDescription><multimedia url="http://x/r1_320.png" width="320" height="240" mimeValue="image/png"/></mediaDescription>
+            <bearer id="dab:ce1.c181.c221.0" cost="20"/><bearer id="http://stream.example/r1.mp3" cost="100"/>
+          </service><serviceProvider/></services></serviceInformation>"#;
+        let s = super::parse_si(xml);
+        assert_eq!(s.len(), 1);
+        assert_eq!((s[0].sid, s[0].eid), (0xC221, Some(0xC181)));
+        assert_eq!(s[0].medium_name.as_deref(), Some("Radio One"));
+        assert_eq!(s[0].description.as_deref(), Some("The best & more"));
+        assert_eq!(s[0].logos, vec![("logos/r1_32.png".to_string(), 32, 32), ("http://x/r1_320.png".to_string(), 320, 240)]);
+        assert_eq!(s[0].streams, ["http://stream.example/r1.mp3"]);
+    }
+}

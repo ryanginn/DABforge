@@ -788,6 +788,83 @@ async fn probe_edi(Json(r): Json<ProbeReq>) -> Json<crate::watch::Probe> {
     }))
 }
 
+#[derive(serde::Deserialize)]
+struct ImportMuxReq {
+    /// the config as it is being edited
+    config: Config,
+    mux_conf: String,
+    #[serde(default)]
+    compose: Option<String>,
+    #[serde(default)]
+    mux_id: Option<String>,
+}
+
+/// An ODR-DabMux config (with the compose file of its encoders) added to the config being edited:
+/// the config with it, and notes on what was not taken. Nothing is saved.
+async fn import_mux(State(app): State<Arc<App>>, Json(r): Json<ImportMuxReq>) -> Json<serde_json::Value> {
+    let media = media_dir(&app);
+    let id = r.mux_id.filter(|i| !i.trim().is_empty()).unwrap_or_else(|| format!("mux{}", r.config.muxes.len() + 1));
+    let done = tokio::task::spawn_blocking(move || crate::import::mux_conf(r.config, &r.mux_conf, r.compose.as_deref().filter(|c| !c.trim().is_empty()), &id, &media)).await;
+    Json(match done {
+        Ok(Ok((config, notes))) => serde_json::json!({ "ok": true, "config": config, "notes": notes }),
+        Ok(Err(e)) => serde_json::json!({ "ok": false, "error": e }),
+        Err(_) => serde_json::json!({ "ok": false, "error": "the import failed" }),
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct ImportSiReq {
+    config: Config,
+    /// the document, or (when empty) the address to fetch it from
+    #[serde(default)]
+    xml: String,
+    #[serde(default)]
+    url: Option<String>,
+}
+
+/// The SI.xml of another programme-guide generator taken into the stations of the config being
+/// edited (their descriptions, logos and streams). Nothing is saved but the logos.
+async fn import_si(State(app): State<Arc<App>>, Json(r): Json<ImportSiReq>) -> Json<serde_json::Value> {
+    let media = media_dir(&app);
+    let done = tokio::task::spawn_blocking(move || -> Result<(Config, Vec<String>), String> {
+        let url = r.url.filter(|u| !u.trim().is_empty());
+        let xml = match (&url, r.xml.trim().is_empty()) {
+            (Some(u), true) => ureq::get(u).call().map_err(|e| format!("{u}: {e}"))?.into_string().map_err(|e| e.to_string())?,
+            _ => r.xml,
+        };
+        Ok(crate::import::si_xml(r.config, &xml, url.as_deref(), &media))
+    })
+    .await;
+    Json(match done {
+        Ok(Ok((config, notes))) => serde_json::json!({ "ok": true, "config": config, "notes": notes }),
+        Ok(Err(e)) => serde_json::json!({ "ok": false, "error": e }),
+        Err(_) => serde_json::json!({ "ok": false, "error": "the import failed" }),
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct RedeemReq {
+    server: String,
+    code: String,
+}
+
+/// A pairing code of a station's SwiftLink (MPBNL) redeemed: the token, the station and its
+/// circuits, for `dls.swiftlink` / `sls.swiftlink` of a station. A code works once, for an hour.
+async fn swiftlink_redeem(Json(r): Json<RedeemReq>) -> Json<serde_json::Value> {
+    let machine = std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "DABforge".into());
+    let server = dabforge_content::swiftlink::server_url(&r.server);
+    let answer = tokio::task::spawn_blocking(move || dabforge_content::swiftlink::redeem(&r.server, &r.code, &format!("{machine} (DABforge)"))).await;
+    Json(match answer {
+        Ok(Ok(mut v)) => {
+            v["ok"] = true.into();
+            v["server"] = server.into();
+            v
+        }
+        Ok(Err(e)) => serde_json::json!({ "ok": false, "error": e }),
+        Err(_) => serde_json::json!({ "ok": false, "error": "the pairing failed" }),
+    })
+}
+
 /// A test message to the alert channels of the settings given (saved or not; secrets shown as
 /// "***" are the saved ones).
 async fn test_alert(State(app): State<Arc<App>>, Json(mut a): Json<dabforge_config::Alerts>) -> Json<serde_json::Value> {
@@ -1257,6 +1334,9 @@ pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
         .route("/listen/{*rest}", axum::routing::any(crate::listen::proxy))
         .route("/spi/{mux}/{file}", get(spi_file))
         .route("/api/alerts/test", axum::routing::post(test_alert))
+        .route("/api/swiftlink/redeem", axum::routing::post(swiftlink_redeem))
+        .route("/api/import/mux", axum::routing::post(import_mux).layer(axum::extract::DefaultBodyLimit::max(8 << 20)))
+        .route("/api/import/si", axum::routing::post(import_si).layer(axum::extract::DefaultBodyLimit::max(16 << 20)))
         .route("/api/slide/starter/{style}", get(starter))
         // the look editor: the files of the folder of looks, and slides drawn from them unsaved
         .route("/api/looks", get(crate::looks_edit::list))

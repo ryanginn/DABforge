@@ -52,7 +52,12 @@ container, a web UI for everything, nothing else to install.
   a receiver in the browser ([MagicDAB](https://github.com/techkrzysiek/MagicDAB)) to hear and see
   what is on air.
 - **Bridge** for a transmitter site: EDI in over a link that loses packets, ETI over ZeroMQ out.
-- **Import** of an existing ODR-DabMux setup.
+- **Import** of an existing ODR-DabMux setup (its mux.conf and the compose file of its encoders),
+  and of the SI.xml of its programme guide (ODR-SPI-Generator, hybridspi): from the command line or
+  in the web UI (Settings, Import).
+- **SwiftLink (MPBNL)**: a station's radio text with DL Plus and its slides taken straight from its
+  SwiftLink, paired with the code the station gives; SwiftLink's 27 slide designs and the look of the
+  DAB SLS Generator as built-in looks ([docs/SWIFTLINK.md](docs/SWIFTLINK.md)).
 
 
 ## One program in place of many
@@ -65,6 +70,20 @@ encoder of yours can still feed a mux, and `dabforge import` reads an ODR-DabMux
 compose file of its encoders.
 
 ## Install
+
+**This fork, built from source** (with the modified ODR-DabMux of `odr-dabmux/`, and with
+`--with-dabmod` the modified ODR-DabMod), on Debian, Ubuntu or Raspberry Pi OS with systemd:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ryanginn/DABforge/main/install-source.sh | sudo sh
+```
+
+It installs the build tools, Rust and Node.js where they are missing, builds everything, installs
+it in `/opt/dabforge` with a first config in `/var/lib/dabforge` and starts the service. To take in
+an old setup at the same time: `... | sudo sh -s -- --mux-conf /etc/odr/mux.conf --compose
+docker-compose.yml --si-xml SI.xml`. Run it again to update; `--help` lists the options.
+
+**The releases** of the original project:
 
 On a Linux machine with systemd (x86_64 or aarch64; Debian 12, Ubuntu 24.04 or later):
 
