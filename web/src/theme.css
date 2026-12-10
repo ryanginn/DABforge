@@ -1553,6 +1553,27 @@ textarea.toml {
   overflow-wrap: anywhere;
 }
 
+.import-result {
+  margin: 4px 16px 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.import-result.ok {
+  border: 1px solid var(--ok);
+}
+.import-result.bad {
+  border: 1px solid var(--bad);
+  background: var(--bad-soft);
+}
+.import-result ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
 .vars {
   display: flex;
   flex-wrap: wrap;

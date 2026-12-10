@@ -212,13 +212,23 @@ fn spawn_file_text(path: String, slot: Weak<Mutex<Option<String>>>) {
             if first || modified != seen {
                 first = false;
                 seen = modified;
-                let text = std::fs::read_to_string(&path).ok().map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
+                // a file of ODR-PadEnc (its DL Plus tags in a parameters block before the
+                // text) stays whole, for `own_label`
+                let text = std::fs::read_to_string(&path)
+                    .ok()
+                    .map(|t| if is_padenc_file(&t) { t.replace("\r\n", "\n") } else { t.split_whitespace().collect::<Vec<_>>().join(" ") })
+                    .filter(|t| !t.trim().is_empty());
                 *slot.lock() = text;
             }
             drop(slot);
             std::thread::sleep(Duration::from_secs(1));
         }
     });
+}
+
+/// A DLS file as ODR-PadEnc reads it: its parameters (DL Plus tags) in a block before the text.
+fn is_padenc_file(t: &str) -> bool {
+    t.starts_with("##### parameters { #####")
 }
 
 /// Local time as the slides show it ("14:27", "30.11.2026").
@@ -407,6 +417,12 @@ impl Programme {
     /// The station's own text: when it names the song playing now (artist, then title), they get
     /// their DL Plus tags; any other text is "no item".
     fn own_label(&self, text: &str) -> Label {
+        // a file of ODR-PadEnc: as it is, with its own tags
+        if is_padenc_file(text) {
+            let mut l = swiftlink::label_of(text.as_bytes());
+            l.dl_plus &= self.dls.dl_plus;
+            return l;
+        }
         if let (true, Some(i)) = (self.dls.dl_plus, self.item.as_ref().filter(|i| i.is_song())) {
             if let Some(a) = text.find(&i.artist) {
                 let after = a + i.artist.len();
@@ -816,7 +832,12 @@ impl Programme {
         let mut new_item = self.source.as_mut().and_then(|s| s.poll(now)).or(swift_item);
         if self.titles_from_text && text_changed {
             if let Some(t) = &self.shown_url_text {
-                new_item = Some(Item::from_text(t));
+                new_item = Some(if is_padenc_file(t) {
+                    let (artist, title) = swiftlink::song_of(&swiftlink::label_of(t.as_bytes())).unwrap_or_default();
+                    Item { artist, title, ..Default::default() }
+                } else {
+                    Item::from_text(t)
+                });
             }
         }
         if let Some(item) = new_item {
@@ -970,6 +991,29 @@ mod dls_tests {
     fn programme(dls: Dls) -> Programme {
         let pad = Arc::new(Mutex::new(PadEncoder::new(40).unwrap()));
         Programme::new(Some(dls), None, None, pad)
+    }
+
+    #[test]
+    fn a_file_of_odr_padenc_is_sent_with_its_tags() {
+        let dir = std::env::temp_dir().join(format!("dabforge-padenc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("INFO.dls");
+        std::fs::write(&file, "##### parameters { #####\nDL_PLUS=1\nDL_PLUS_ITEM_RUNNING=1\nDL_PLUS_TAG=4 0 3\nDL_PLUS_TAG=1 7 7\n##### parameters } #####\nAbba - Waterloo\n").unwrap();
+        let mut p = programme(Dls { file: Some(file.to_string_lossy().into()), dl_plus: true, ..Default::default() });
+        p.titles_from_text();
+        let t0 = Instant::now();
+        for i in 0..30 {
+            p.tick(t0 + Duration::from_millis(100 * i));
+            if !p.status.lock().label.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(p.status.lock().label, "Abba - Waterloo");
+        let f = p.frames();
+        assert_eq!(f[0].tags.len(), 2);
+        assert_eq!(p.item.as_ref().map(|i| (i.artist.as_str(), i.title.as_str())), Some(("Abba", "Waterloo")));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

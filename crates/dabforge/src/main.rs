@@ -110,14 +110,15 @@ enum Cmd {
     Token,
     /// Validate a config file and show the capacity used per mux.
     Check { config: PathBuf },
-    /// Convert an ODR-DabMux config, optionally with the docker-compose file of its encoders,
-    /// to a DABforge config. Notes about what was not imported go to stderr.
+    /// Convert an ODR-DabMux config, optionally with the docker-compose file (or the Supervisor
+    /// programs) of its encoders, to a DABforge config. Notes about what was not imported go to stderr.
     Import {
         /// ODR-DabMux config file
         #[arg(long)]
         mux_conf: PathBuf,
-        /// docker-compose file with odr-audioenc and slideshow services
-        #[arg(long)]
+        /// docker-compose file with odr-audioenc and slideshow services, or a Supervisor .conf
+        /// with [program:…] sections running odr-audioenc / odr-padenc
+        #[arg(long, alias = "supervisor")]
         compose: Option<PathBuf>,
         /// id of the mux in the new config
         #[arg(long, default_value = "main")]

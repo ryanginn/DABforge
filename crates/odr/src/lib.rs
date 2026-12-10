@@ -1,5 +1,6 @@
 //! Import of an existing ODR setup: an ODR-DabMux config file and, optionally, the docker-compose
-//! file that runs odr-audioenc / odr-padenc and the slideshow helpers next to it.
+//! file that runs odr-audioenc / odr-padenc and the slideshow helpers next to it, or the
+//! Supervisor programs that run them.
 
 pub mod compose;
 pub mod export;
@@ -9,6 +10,7 @@ pub mod export;
 mod house;
 pub mod info;
 pub mod muxconf;
+pub mod supervisor;
 
 use dabforge_config::{Config, Input};
 
@@ -22,8 +24,13 @@ pub fn import(mux_conf: &str, compose: Option<&str>, mux_id: &str) -> Result<Imp
     let mut notes = Vec::new();
     let mux = muxconf::import_mux(mux_conf, mux_id, &mut notes)?;
     let mut config = Config { muxes: vec![mux], ..Default::default() };
+    // the encoders: a docker-compose file, or the programs of Supervisor
     if let Some(text) = compose {
-        compose::import_compose(text, &mut config, &mut notes)?;
+        if supervisor::looks_like(text) {
+            supervisor::import_supervisor(text, &mut config, &mut notes)?;
+        } else {
+            compose::import_compose(text, &mut config, &mut notes)?;
+        }
     }
     Ok(Import { config, notes })
 }
