@@ -304,6 +304,19 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
             if o.pad_len > 196 {
                 c.error(&oplace, format!("PAD {} bytes, max 196", o.pad_len));
             }
+            match (o.codec, o.sample_rate) {
+                (_, None) => {}
+                (Codec::Mp2, Some(r)) if r != 48_000 => c.error(&oplace, format!("MP2 is encoded at 48 kHz here, not {r} Hz")),
+                (Codec::Mp2, _) => {}
+                (_, Some(r)) if r != 48_000 && r != 32_000 => c.error(&oplace, format!("DAB+ is encoded at 48 or 32 kHz, not {r} Hz")),
+                _ => {}
+            }
+            if o.mp2_psy.is_some_and(|p| p > 3) {
+                c.error(&oplace, "the psychoacoustic model of MP2 is 0..3");
+            }
+            if o.codec != Codec::Mp2 && (o.mp2_psy.is_some() || o.mp2_mode.is_some()) {
+                c.warning(&oplace, "psychoacoustic model and channel mode are for MP2 only: not used with DAB+");
+            }
             outputs.insert(format!("{}/{}", s.id, o.id), o.bitrate);
         }
     }

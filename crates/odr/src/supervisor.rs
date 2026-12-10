@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use dabforge_config::{port_of, Codec, Config, Dls, EncoderOutput, Input, NowPlaying, Source};
+use dabforge_config::{port_of, Codec, Config, Dls, EncoderOutput, Input, Mp2Mode, NowPlaying, Source};
 
 use crate::compose::mask_credentials;
 
@@ -144,6 +144,8 @@ fn program_of(args: &[String]) -> &str {
 }
 
 const AUDIOENC_TAKES: &[&str] = &[
+    "--dabpsy",
+    "--dabmode",
     "-i",
     "--input",
     "-d",
@@ -298,6 +300,8 @@ pub fn import_supervisor(text: &str, config: &mut Config, notes: &mut Vec<String
             pad_len: 0,
             gain_db: None,
             bandwidth_hz: None,
+            mp2_psy: None,
+            mp2_mode: None,
             dls: None,
             sls: None,
             pad_socket: None,
@@ -308,6 +312,7 @@ pub fn import_supervisor(text: &str, config: &mut Config, notes: &mut Vec<String
         let mut edi_out = Vec::new();
         let mut socket = None;
         let mut icy = false;
+        let mut mono = false;
         let mut skipped = Vec::new();
         for (k, v) in options(&p.args[1..], AUDIOENC_TAKES) {
             let num = || v.as_deref().and_then(|v| v.trim().parse::<f64>().ok());
@@ -316,9 +321,15 @@ pub fn import_supervisor(text: &str, config: &mut Config, notes: &mut Vec<String
                 "-d" | "--device" | "-j" | "--jack" | "--gst-pipeline" => skipped.push(format!("{k} {} (only streams and files are inputs here)", v.unwrap_or_default())),
                 "-b" | "--bitrate" => out.bitrate = num().unwrap_or(0.0) as u32,
                 "-r" | "--rate" => out.sample_rate = num().map(|n| n as u32),
-                "-c" | "--channels" => {
-                    if num() == Some(1.0) {
-                        skipped.push("-c 1 (mono)".into());
+                "-c" | "--channels" => mono = num() == Some(1.0),
+                "--dabpsy" => out.mp2_psy = num().map(|n| n as u8),
+                "--dabmode" => {
+                    out.mp2_mode = match v.as_deref().map(str::trim) {
+                        Some("s") => Some(Mp2Mode::Stereo),
+                        Some("j") => Some(Mp2Mode::Joint),
+                        Some("d") => Some(Mp2Mode::Dual),
+                        Some("m") => Some(Mp2Mode::Mono),
+                        _ => None,
                     }
                 }
                 "-g" | "--gain" => out.gain_db = num().map(|n| n as f32),
@@ -337,6 +348,18 @@ pub fn import_supervisor(text: &str, config: &mut Config, notes: &mut Vec<String
                 | "--fifo-silence" | "--startup-check" | "-C" | "--vlc-cache" | "-V" | "-L" | "--vlc-opt" | "--restart" | "-R" => {}
                 other => skipped.push(v.map(|v| format!("{other} {v}")).unwrap_or_else(|| other.to_string())),
             }
+        }
+        // MP2 is encoded in mono as odr-audioenc does it: with -c 1 (or --dabmode m)
+        if mono {
+            if out.codec == Codec::Mp2 {
+                out.mp2_mode = Some(Mp2Mode::Mono);
+            } else {
+                skipped.push("-c 1 (mono: DAB+ is encoded in stereo here)".into());
+            }
+        }
+        if out.codec != Codec::Mp2 {
+            out.mp2_psy = None;
+            out.mp2_mode = None;
         }
         if out.bitrate == 0 {
             notes.push(format!("{}: no --bitrate, not imported", p.name));
@@ -508,6 +531,20 @@ command=/usr/local/bin/odr-audioenc
 autostart=true
 stdout_logfile_backups=2
 "#;
+
+    #[test]
+    fn mp2_with_its_psy_model_and_mode() {
+        let mut notes = Vec::new();
+        let mux = import_mux(MUX, "main", &mut notes).unwrap();
+        let mut cfg = Config { muxes: vec![mux], ..Default::default() };
+        let text = "[program:enc-one]\ncommand=odr-audioenc -i in.wav -D --dabpsy=3 -c 1 -b 128 -e tcp://127.0.0.1:9001\n";
+        import_supervisor(text, &mut cfg, &mut notes).unwrap();
+        let out = &cfg.sources[0].outputs[0];
+        assert_eq!((out.codec, out.mp2_psy, out.mp2_mode), (Codec::Mp2, Some(3), Some(Mp2Mode::Mono)));
+        let text = "[program:enc-two]\ncommand=odr-audioenc -i in.wav -D --dabmode s -b 128 -e tcp://127.0.0.1:9002\n";
+        import_supervisor(text, &mut cfg, &mut notes).unwrap();
+        assert_eq!(cfg.sources[1].outputs[0].mp2_mode, Some(Mp2Mode::Stereo));
+    }
 
     #[test]
     fn splits_like_a_shell() {

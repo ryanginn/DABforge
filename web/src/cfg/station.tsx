@@ -7,9 +7,9 @@ import { CUS } from '../CuMap'
 import { getAt, slug, useEd, type J, type Path } from '../cfgkit'
 import { Detail } from '../layout'
 import type { Data } from '../pages'
-import { CHANNELS, FILTERS, cuOf, nextSubch, planOf } from './model'
+import { CHANNELS, CODECS, FILTERS, cuOf, nextSubch, planOf } from './model'
 import { SwiftLinkRows, SWIFTLINK_SERVER } from './swiftlink'
-import { Card, ChipsF, ColorF, NumF, OptToggle, ProtSel, RatePad, Row, Seg, TextF, TogF, Toggle, VarsRow, putPad, riskyCarriage } from './ui'
+import { Card, ChipsF, ColorF, NumF, OptToggle, ProtSel, RatePad, Row, SelF, Seg, TextF, TogF, Toggle, VarsRow, putPad, riskyCarriage } from './ui'
 
 type Go = (page: string) => void
 
@@ -621,7 +621,13 @@ export function FrequenciesCard({ i, st, go }: { i: number; st: J; go: Go }) {
               <span className="set-inline">
                 <RatePad s={s} bitrate={s.bitrate ?? 96} onRate={(n) => set([...sp, 'bitrate'], n)} onPad={(v) => apply((c) => putPad(c.mux[mi].service[si], v))} />
                 <ProtSel value={s.protection ?? '3-A'} onChange={(v) => set([...sp, 'protection'], v)} />
-                <button type="button" className="btn" onClick={() => go(`muxes/${mi}/svc/${si}`)}>
+                <SelF p={[...sp, 'codec']} options={CODECS} def="auto" opt />
+                {s.external_edi && (
+                  <span className="badge" title={`Encoded elsewhere: EDI on ${s.external_edi}`}>
+                    EDI in
+                  </span>
+                )}
+                <button type="button" className="btn" title="Everything of the station on this mux: MP2 settings, sample rate, an encoder of your own over EDI" onClick={() => go(`muxes/${mi}/svc/${si}`)}>
                   More
                 </button>
               </span>

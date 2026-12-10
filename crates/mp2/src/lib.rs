@@ -23,15 +23,18 @@ mod ffi {
     }
 }
 
-/// The encoder process: `mp2-encode <kbps> <pad bytes>`. Reads requests from stdin (the number of
+/// The encoder process: `mp2-encode <kbps> <pad bytes> [<psy model 0..3> [<mode s|j|d|m>]]`. Reads requests from stdin (the number of
 /// PAD bytes used, the PAD buffer of `pad bytes`, the samples of a frame as interleaved stereo i16
 /// little-endian) and answers each with the length (u32 little-endian) and the MP2 bytes that came
 /// out. Ends when stdin does.
 pub fn child_main(args: &[String]) -> i32 {
     let (Some(kbps), Some(pad_len)) = (args.first().and_then(|a| a.parse::<c_int>().ok()), args.get(1).and_then(|a| a.parse::<usize>().ok())) else {
-        eprintln!("usage: mp2-encode <kbps> <pad bytes>");
+        eprintln!("usage: mp2-encode <kbps> <pad bytes> [<psy model 0..3> [<mode s|j|d|m>]]");
         return 2;
     };
+    // as odr-audioenc: psychoacoustic model 1, joint stereo
+    let psy = args.get(2).and_then(|a| a.parse::<c_int>().ok()).unwrap_or(1);
+    let mode = args.get(3).and_then(|a| a.chars().next()).filter(|c| "sjdm".contains(*c)).unwrap_or('j');
     // SAFETY: the library is used by this one thread of this process alone, as it must be
     let err = unsafe {
         let mut e = ffi::toolame_init();
@@ -39,10 +42,10 @@ pub fn child_main(args: &[String]) -> i32 {
             e = ffi::toolame_set_samplerate(48_000);
         }
         if e == 0 {
-            e = ffi::toolame_set_psy_model(1);
+            e = ffi::toolame_set_psy_model(psy);
         }
         if e == 0 {
-            e = ffi::toolame_set_channel_mode(b'j' as c_char);
+            e = ffi::toolame_set_channel_mode(mode as u8 as c_char);
         }
         // the length of the ScF-CRC depends on the rate and the mode set before
         if e == 0 {
@@ -54,7 +57,7 @@ pub fn child_main(args: &[String]) -> i32 {
         e
     };
     if err != 0 {
-        eprintln!("mp2-encode: toolame-dab cannot encode {kbps} kbps with {pad_len} PAD bytes ({err})");
+        eprintln!("mp2-encode: toolame-dab cannot encode {kbps} kbps with {pad_len} PAD bytes, psy model {psy}, mode {mode} ({err})");
         return 1;
     }
     let mut input = std::io::stdin().lock();
@@ -70,6 +73,13 @@ pub fn child_main(args: &[String]) -> i32 {
             pcm[0][i] = i16::from_le_bytes([s[0], s[1]]);
             pcm[1][i] = i16::from_le_bytes([s[2], s[3]]);
         }
+        // mono: the library takes the first channel, made of both
+        if mode == 'm' {
+            let [left, right] = &mut pcm;
+            for (l, r) in left.iter_mut().zip(right.iter()) {
+                *l = ((i32::from(*l) + i32::from(*r)) / 2) as c_short;
+            }
+        }
         // SAFETY: the buffers are as long as the library reads and writes
         let n = unsafe { ffi::toolame_encode_frame(pcm.as_mut_ptr(), pad.as_mut_ptr(), used, out.as_mut_ptr(), out.len()) };
         if n < 0 {
@@ -84,7 +94,8 @@ pub fn child_main(args: &[String]) -> i32 {
     0
 }
 
-/// One DAB (MP2) encoder: 48 kHz stereo, joint stereo, `kbps`, PAD of `pad_len` bytes per frame.
+/// One DAB (MP2) encoder: 48 kHz, `kbps`, PAD of `pad_len` bytes per frame, the psychoacoustic
+/// model and channel mode given (odr-audioenc's --dabpsy and --dabmode).
 pub struct Encoder {
     child: Child,
     to: ChildStdin,
@@ -96,10 +107,10 @@ pub struct Encoder {
 
 impl Encoder {
     /// Starts the encoder process: `program` is DABforge's own program (it answers `mp2-encode`).
-    pub fn new(program: &std::path::Path, kbps: u32, pad_len: usize) -> Result<Self, String> {
+    pub fn new(program: &std::path::Path, kbps: u32, pad_len: usize, psy: u8, mode: char) -> Result<Self, String> {
         let pad_len = pad_len.min(255);
         let mut child = Command::new(program)
-            .args(["mp2-encode", &kbps.to_string(), &pad_len.to_string()])
+            .args(["mp2-encode", &kbps.to_string(), &pad_len.to_string(), &psy.to_string(), &mode.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

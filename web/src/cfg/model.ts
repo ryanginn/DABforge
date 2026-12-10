@@ -25,7 +25,7 @@ export const PROTECTIONS: [string, string][] = [
 export const CODECS: [string, string][] = [
   ['auto', 'auto (from the bitrate)'],
   ['aac_lc', 'AAC-LC'],
-  ['he_aac_v1', 'HE-AAC'],
+  ['he_aac_v1', 'HE-AAC v1'],
   ['he_aac_v2', 'HE-AAC v2'],
   ['mp2', 'MP2 (old DAB)'],
 ]
