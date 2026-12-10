@@ -240,8 +240,10 @@ mod tests {
 
     #[test]
     fn encodes_superframes() {
-        for (kbps, profile) in [(96, Profile::HeAacV1), (48, Profile::HeAacV2), (128, Profile::AacLc)] {
-            let mut e = Encoder::new(&Settings { bitrate_kbps: kbps, sample_rate: 48000, channels: 2, profile, afterburner: true, bandwidth: None }).unwrap();
+        for (kbps, profile, rate) in
+            [(96, Profile::HeAacV1, 48000), (48, Profile::HeAacV2, 48000), (128, Profile::AacLc, 48000), (48, Profile::HeAacV2, 32000), (64, Profile::HeAacV1, 32000), (96, Profile::AacLc, 32000)]
+        {
+            let mut e = Encoder::new(&Settings { bitrate_kbps: kbps, sample_rate: rate, channels: 2, profile, afterburner: true, bandwidth: None }).unwrap();
             let n = e.frame_length * 2;
             let mut out = Vec::new();
             for i in 0..200 {

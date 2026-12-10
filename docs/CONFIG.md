@@ -97,6 +97,12 @@ protection = "3-A"
 pad_kbps = 8                 # text and slides (PAD): 4, 8 or 16 kbps, made into bytes per audio
                              # frame for the codec (AAC-LC 50 frames a second, HE-AAC 25)
 # pad_len = 24               # or bytes per frame (default 40: 16 kbps with AAC-LC, 8 with HE-AAC)
+# sample_rate = 32000        # DAB+ at 32 kHz (default 48000); MP2 is always 48 kHz
+# codec = "mp2"              # old DAB; then, as odr-audioenc --dabpsy / --dabmode:
+# mp2_psy = 1                #   psychoacoustic model 0..3 (default 1)
+# mp2_mode = "joint"         #   joint | stereo | dual | mono (default joint)
+# external_edi = "tcp://0.0.0.0:9001"  # encoded by an encoder of your own (odr-audioenc -e):
+# pad_socket = "one"         #   the mux takes its EDI, and DABforge answers its --pad-socket
 ```
 
 The PAD comes out of the sound: of 128 kbps, about 12 go to error protection and headers, and

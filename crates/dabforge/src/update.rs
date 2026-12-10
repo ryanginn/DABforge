@@ -2,6 +2,10 @@
 //! with the release key. DABforge looks at it twice a day and says when a newer version is out; it
 //! is installed when the operator asks (a restart interrupts every mux for a few seconds) and only
 //! where the program can replace its own file (not in a container: there the image is updated).
+//!
+//! A program built from the sources of a fork (install-source.sh) has no releases to look at:
+//! the installer notes beside it which repository, branch and commit it was built from, and the
+//! look is at the commits of that branch since; updating is running the installer again.
 
 use std::io::Read;
 use std::sync::Arc;
@@ -39,6 +43,120 @@ pub struct UpdateState {
     pub how: String,
     /// looking for new versions is switched on
     pub checking: bool,
+    /// built from source: where from, and what came on that branch since
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceBuild>,
+}
+
+/// What install-source.sh built this program from.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct SourceBuild {
+    /// the repository as it was cloned, e.g. https://github.com/owner/repo
+    pub repo: String,
+    pub branch: String,
+    /// the commit built (full or short), empty when unknown
+    pub commit: String,
+    /// the day it was built
+    pub built: String,
+    /// commits on the branch since the one built, when the look went well
+    pub behind: Option<u32>,
+    /// their first lines, newest first (at most 20)
+    pub changes: Vec<String>,
+    /// the commit the branch is at now (short)
+    pub head: Option<String>,
+    /// the command that builds and installs the branch as it is now
+    pub command: String,
+}
+
+/// The note install-source.sh leaves beside the program: `key=value` lines (repo, branch,
+/// commit, built), or the one line of the first installers ("built from URL (sha) on day").
+pub fn parse_marker(text: &str) -> SourceBuild {
+    let mut b = SourceBuild { branch: "main".into(), ..Default::default() };
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            let v = v.trim().to_string();
+            match k.trim() {
+                "repo" => b.repo = v,
+                "branch" if !v.is_empty() => b.branch = v,
+                "commit" => b.commit = v,
+                "built" => b.built = v,
+                _ => {}
+            }
+        } else if let Some(rest) = line.trim().strip_prefix("built from ") {
+            let (repo, rest) = rest.split_once(" (").unwrap_or((rest, ""));
+            let (commit, day) = rest.split_once(") on ").unwrap_or((rest.trim_end_matches(')'), ""));
+            b.repo = repo.trim().to_string();
+            b.commit = if commit == "local" { String::new() } else { commit.to_string() };
+            b.built = day.trim().to_string();
+        }
+    }
+    b.command = update_command(&b.repo, &b.branch);
+    b
+}
+
+/// "owner/repo" of a repository on GitHub, by its address.
+pub fn github_name(repo: &str) -> Option<String> {
+    let r = repo.trim().trim_end_matches('/').trim_end_matches(".git");
+    let path = r.strip_prefix("https://github.com/").or_else(|| r.strip_prefix("http://github.com/")).or_else(|| r.strip_prefix("git@github.com:"))?;
+    let mut parts = path.split('/');
+    let (owner, name) = (parts.next()?, parts.next()?);
+    (!owner.is_empty() && !name.is_empty() && parts.next().is_none()).then(|| format!("{owner}/{name}"))
+}
+
+fn update_command(repo: &str, branch: &str) -> String {
+    let script = match github_name(repo) {
+        Some(n) => format!("https://raw.githubusercontent.com/{n}/{branch}/install-source.sh"),
+        None => "<the install-source.sh of the checkout>".into(),
+    };
+    format!("curl -fsSL {script} | sudo sh -s -- --repo {repo} --branch {branch}")
+}
+
+fn source_build() -> Option<SourceBuild> {
+    let exe = std::env::current_exe().ok()?;
+    let text = std::fs::read_to_string(exe.parent()?.join("BUILT-FROM-SOURCE")).ok()?;
+    Some(parse_marker(&text))
+}
+
+/// The commits on the branch since the one built: (how many, their first lines newest first,
+/// the commit the branch is at).
+fn commits_since(b: &SourceBuild) -> Result<(u32, Vec<String>, String), String> {
+    let name = github_name(&b.repo).ok_or_else(|| format!("{} is not on GitHub: pull the checkout and run install-source.sh again", b.repo))?;
+    let api = |path: &str| -> Result<serde_json::Value, String> {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
+        let r = agent.get(&format!("https://api.github.com/repos/{name}/{path}")).set("User-Agent", "dabforge").set("Accept", "application/vnd.github+json").call();
+        match r {
+            Ok(r) => r.into_json().map_err(|e| e.to_string()),
+            Err(ureq::Error::Status(404, _)) => Err(format!("GitHub does not know {name} at {path} (a private repository, or a branch rewritten since the build?)")),
+            Err(ureq::Error::Status(403 | 429, _)) => Err("GitHub asks to wait (too many looks from this address): try again in an hour".into()),
+            Err(e) => Err(e.to_string()),
+        }
+    };
+    let first_line = |c: &serde_json::Value| c["commit"]["message"].as_str().unwrap_or("").lines().next().unwrap_or("").to_string();
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    if b.commit.is_empty() {
+        // a build of a checkout whose commit is unknown: only where the branch is now
+        let head = api(&format!("commits/{}", b.branch))?;
+        return Ok((0, vec![first_line(&head)], short(head["sha"].as_str().unwrap_or(""))));
+    }
+    Ok(read_compare(&api(&format!("compare/{}...{}", b.commit, b.branch))?, &b.commit))
+}
+
+/// The answer of GitHub's compare (built commit...branch): how many commits came since, their
+/// first lines newest first (not the merges of pull requests: the commits they bring say more),
+/// and the commit the branch is at (short).
+fn read_compare(cmp: &serde_json::Value, built: &str) -> (u32, Vec<String>, String) {
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    let behind = cmp["ahead_by"].as_u64().unwrap_or(0) as u32;
+    let commits = cmp["commits"].as_array().cloned().unwrap_or_default();
+    let head = commits.last().and_then(|c| c["sha"].as_str()).map(short).unwrap_or_else(|| short(built));
+    let changes = commits
+        .iter()
+        .rev()
+        .filter(|c| c["parents"].as_array().map_or(0, Vec::len) < 2)
+        .take(20)
+        .map(|c| c["commit"]["message"].as_str().unwrap_or("").lines().next().unwrap_or("").to_string())
+        .collect();
+    (behind, changes, head)
 }
 
 pub type Shared = Arc<Mutex<UpdateState>>;
@@ -104,6 +222,25 @@ fn own_file() -> Result<std::path::PathBuf, String> {
 }
 
 fn look(state: &Shared) {
+    let source = state.lock().source.clone();
+    if let Some(b) = source {
+        let r = commits_since(&b);
+        let mut s = state.lock();
+        s.checked = Some(dabforge_monitor::unix_now());
+        let Some(src) = s.source.as_mut() else { return };
+        match r {
+            Ok((behind, changes, head)) => {
+                src.behind = Some(behind);
+                src.changes = changes;
+                src.head = Some(head.clone());
+                s.newer = behind > 0;
+                s.latest = Some(head);
+                s.error = None;
+            }
+            Err(e) => s.error = Some(e),
+        }
+        return;
+    }
     let r = manifest();
     let mut s = state.lock();
     s.checked = Some(dabforge_monitor::unix_now());
@@ -124,7 +261,7 @@ pub fn spawn(checking: bool, stop: Arc<std::sync::atomic::AtomicBool>) -> Shared
         Ok(_) => (true, String::new()),
         Err(why) => (false, why),
     };
-    let state: Shared = Arc::new(Mutex::new(UpdateState { current: env!("CARGO_PKG_VERSION").into(), can_install, how, checking, ..Default::default() }));
+    let state: Shared = Arc::new(Mutex::new(UpdateState { current: env!("CARGO_PKG_VERSION").into(), can_install, how, checking, source: source_build(), ..Default::default() }));
     if checking {
         let st = state.clone();
         let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
@@ -222,6 +359,34 @@ pub async fn install_now(State(app): State<Arc<App>>) -> (StatusCode, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_note_of_a_build_from_source() {
+        let b = parse_marker("repo=https://github.com/ryanginn/DABforge\nbranch=main\ncommit=477a973abc\nbuilt=2026-12-10\n");
+        assert_eq!((b.repo.as_str(), b.branch.as_str(), b.commit.as_str(), b.built.as_str()), ("https://github.com/ryanginn/DABforge", "main", "477a973abc", "2026-12-10"));
+        assert_eq!(b.command, "curl -fsSL https://raw.githubusercontent.com/ryanginn/DABforge/main/install-source.sh | sudo sh -s -- --repo https://github.com/ryanginn/DABforge --branch main");
+        // the one line of the first installers
+        let old = parse_marker("built from https://github.com/ryanginn/DABforge (f7eae86) on 2026-12-09\n");
+        assert_eq!((old.repo.as_str(), old.branch.as_str(), old.commit.as_str(), old.built.as_str()), ("https://github.com/ryanginn/DABforge", "main", "f7eae86", "2026-12-09"));
+        assert_eq!(parse_marker("built from /src (local) on 2026-12-09").commit, "");
+        assert_eq!(github_name("https://github.com/a/b.git").as_deref(), Some("a/b"));
+        assert_eq!(github_name("git@github.com:a/b").as_deref(), Some("a/b"));
+        assert_eq!(github_name("https://gitlab.com/a/b"), None);
+    }
+
+    #[test]
+    fn what_came_on_the_branch() {
+        let cmp = serde_json::json!({
+            "ahead_by": 3,
+            "commits": [
+                { "sha": "aaaaaaa111", "parents": [{}], "commit": { "message": "First\n\nbody" } },
+                { "sha": "bbbbbbb222", "parents": [{}], "commit": { "message": "Second" } },
+                { "sha": "ccccccc333", "parents": [{}, {}], "commit": { "message": "Merge pull request #3" } }
+            ]
+        });
+        assert_eq!(read_compare(&cmp, "f7eae86"), (3, vec!["Second".to_string(), "First".to_string()], "ccccccc".to_string()));
+        assert_eq!(read_compare(&serde_json::json!({ "ahead_by": 0, "commits": [] }), "f7eae86123"), (0, vec![], "f7eae86".to_string()));
+    }
 
     #[test]
     fn versions_compare_by_numbers() {

@@ -709,8 +709,19 @@ pub struct Service {
     /// its PAD socket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_zmq: Option<String>,
+    /// The station encoded by an encoder of its own (odr-audioenc -e) that sends EDI here: the
+    /// address the mux listens on for it ("tcp://0.0.0.0:9001"). It may ask for its PAD at
+    /// `pad_socket` (odr-audioenc --pad-socket), so the text and slides stay DABforge's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_edi: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pad_socket: Option<String>,
+    /// MP2 only: the psychoacoustic model of the encoder, 0..3 (odr-audioenc --dabpsy; default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mp2_psy: Option<u8>,
+    /// MP2 only: stereo, joint (default), dual or mono (odr-audioenc --dabmode s/j/d/m).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mp2_mode: Option<Mp2Mode>,
     /// User applications of a station (default: slideshow when the station sends slides).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub user_apps: Vec<String>,
@@ -756,7 +767,10 @@ impl Default for Service {
             pad_len: None,
             pad_kbps: None,
             external_zmq: None,
+            external_edi: None,
             pad_socket: None,
+            mp2_psy: None,
+            mp2_mode: None,
             user_apps: Vec::new(),
             sample_rate: None,
             bandwidth_hz: None,
@@ -1149,6 +1163,29 @@ fn default_poll_s() -> u32 {
     5
 }
 
+/// The channel mode of an MP2 encoder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mp2Mode {
+    Stereo,
+    #[default]
+    Joint,
+    Dual,
+    Mono,
+}
+
+impl Mp2Mode {
+    /// The letter odr-audioenc and toolame take it as.
+    pub fn letter(self) -> char {
+        match self {
+            Mp2Mode::Stereo => 's',
+            Mp2Mode::Joint => 'j',
+            Mp2Mode::Dual => 'd',
+            Mp2Mode::Mono => 'm',
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Codec {
@@ -1192,6 +1229,11 @@ pub struct EncoderOutput {
     pub gain_db: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bandwidth_hz: Option<u32>,
+    /// MP2 only: psychoacoustic model 0..3 (default 1) and channel mode (default joint).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mp2_psy: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mp2_mode: Option<Mp2Mode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dls: Option<Dls>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

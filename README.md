@@ -82,6 +82,9 @@ It installs the build tools, Rust and Node.js where they are missing, builds eve
 it in `/opt/dabforge` with a first config in `/var/lib/dabforge` and starts the service. To take in
 an old setup at the same time: `... | sudo sh -s -- --mux-conf /etc/odr/mux.conf --compose
 docker-compose.yml --si-xml SI.xml`. Run it again to update; `--help` lists the options.
+Settings, Version shows the repository, branch and commit it was built from, the commits on that
+branch since, and the command that updates it (it does not install the original's releases over
+it).
 
 **The releases** of the original project:
 

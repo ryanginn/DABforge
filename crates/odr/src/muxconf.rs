@@ -43,8 +43,34 @@ fn note_unknown(node: &Node, known: &[&str], place: &str, notes: &mut Vec<String
     }
 }
 
+/// A line written in UTF-8 and read once as Latin-1 on its way here ("RaidiÃ³" for "Raidió"):
+/// its characters back to bytes make UTF-8 again. A line in plain Latin-1 does not ("é" alone
+/// is no UTF-8), nor one with characters past Latin-1: those stay as they are.
+pub fn mended(line: &str) -> Option<String> {
+    if line.is_ascii() || line.chars().any(|c| c as u32 > 0xFF) {
+        return None;
+    }
+    let bytes: Vec<u8> = line.chars().map(|c| c as u8).collect();
+    String::from_utf8(bytes).ok().filter(|m| m != line)
+}
+
 pub fn import_mux(text: &str, mux_id: &str, notes: &mut Vec<String>) -> Result<Mux, String> {
-    let root = info::parse(text)?;
+    let mut fixed = Vec::new();
+    let text: String = text
+        .lines()
+        .map(|l| match mended(l) {
+            Some(m) => {
+                fixed.push(m.trim().to_string());
+                m
+            }
+            None => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !fixed.is_empty() {
+        notes.push(format!("texts mended (UTF-8 that had been read as Latin-1): {}", fixed.join(", ")));
+    }
+    let root = info::parse(&text)?;
     note_unknown(&root, &["general", "remotecontrol", "ensemble", "services", "subchannels", "components", "linking", "frequency_information", "other-services", "outputs"], "config", notes);
 
     let ens = root.child("ensemble").ok_or("no 'ensemble' block")?;
@@ -52,7 +78,8 @@ pub fn import_mux(text: &str, mux_id: &str, notes: &mut Vec<String>) -> Result<M
     if ecc == 0 {
         notes.push("ensemble: no ecc".into());
     }
-    note_unknown(ens, &["id", "ecc", "label", "shortlabel", "local-time-offset"], "ensemble", notes);
+    // the character table and the reconfiguration counter: DABforge sets them itself
+    note_unknown(ens, &["id", "ecc", "label", "shortlabel", "local-time-offset", "international-table", "reconfig-counter"], "ensemble", notes);
     let mut mux = Mux {
         id: mux_id.to_string(),
         eid: Hex(need(ens, "id", "ensemble")?),
@@ -82,7 +109,8 @@ pub fn import_mux(text: &str, mux_id: &str, notes: &mut Vec<String>) -> Result<M
     if let Some(services) = root.child("services") {
         for s in &services.children {
             let place = format!("service {}", s.key);
-            note_unknown(s, &["id", "ecc", "label", "shortlabel", "pty", "language"], &place, notes);
+            // pty-sd: static or dynamic PTY, the static one is what DABforge sends
+            note_unknown(s, &["id", "ecc", "label", "shortlabel", "pty", "pty-sd", "language"], &place, notes);
             mux.services.push(Service {
                 id: strip(&s.key, "srv-"),
                 sid: Hex(need(s, "id", &place)?),
@@ -97,8 +125,20 @@ pub fn import_mux(text: &str, mux_id: &str, notes: &mut Vec<String>) -> Result<M
     }
 
     if let Some(subs) = root.child("subchannels") {
+        // ODR-DabMux gives a sub-channel without an id the lowest one free
+        let mut unnamed = Vec::new();
         for s in &subs.children {
-            mux.subchannels.push(subchannel(s, notes)?);
+            let (sub, named) = subchannel(s, notes)?;
+            if !named {
+                unnamed.push(mux.subchannels.len());
+            }
+            mux.subchannels.push(sub);
+        }
+        for i in unnamed {
+            let taken: Vec<u8> = mux.subchannels.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, s)| s.subch_id).collect();
+            let free = (0..64u8).find(|n| !taken.contains(n)).ok_or("more than 64 sub-channels")?;
+            mux.subchannels[i].subch_id = free;
+            notes.push(format!("subchannel {}: no id, given {free} (the lowest free one, as ODR-DabMux does)", mux.subchannels[i].id));
         }
     }
 
@@ -205,7 +245,7 @@ pub fn import_mux(text: &str, mux_id: &str, notes: &mut Vec<String>) -> Result<M
     Ok(mux)
 }
 
-fn subchannel(s: &Node, notes: &mut Vec<String>) -> Result<Subchannel, String> {
+fn subchannel(s: &Node, notes: &mut Vec<String>) -> Result<(Subchannel, bool), String> {
     let place = format!("subchannel {}", s.key);
     let kind = match s.get("type").unwrap_or("") {
         "dabplus" => SubchannelKind::DabPlus,
@@ -243,11 +283,29 @@ fn subchannel(s: &Node, notes: &mut Vec<String>) -> Result<Subchannel, String> {
     }
     note_unknown(
         s,
-        &["type", "bitrate", "id", "protection", "protection-profile", "inputuri", "inputfile", "inputproto", "zmq-buffer", "zmq-prebuffering", "buffer-management", "load_entire_file"],
+        &[
+            "type",
+            "bitrate",
+            "id",
+            "protection",
+            "protection-profile",
+            "inputuri",
+            "inputfile",
+            "inputproto",
+            "zmq-buffer",
+            "zmq-prebuffering",
+            "buffer-management",
+            "buffer",
+            "prebuffering",
+            "load_entire_file",
+        ],
         &place,
         notes,
     );
-    Ok(Subchannel { id: strip(&s.key, "sub-"), subch_id: need(s, "id", &place)? as u8, kind, bitrate: need(s, "bitrate", &place)?, protection, input })
+    let subch_id = num(s, "id", &place)?;
+    // until the free ones are known: those named first
+    let sub = Subchannel { id: strip(&s.key, "sub-"), subch_id: subch_id.unwrap_or(255) as u8, kind, bitrate: need(s, "bitrate", &place)?, protection, input };
+    Ok((sub, subch_id.is_some()))
 }
 
 fn outputs(o: &Node, mux: &mut Mux, notes: &mut Vec<String>) -> Result<(), String> {
@@ -403,6 +461,22 @@ outputs {
     throttle "simul://"
 }
 "#;
+
+#[cfg(test)]
+mod mend_tests {
+    use super::*;
+
+    #[test]
+    fn utf8_read_as_latin1_is_mended() {
+        assert_eq!(mended(r#"label "RaidiÃ³ RÃ­-RÃ¡""#).as_deref(), Some(r#"label "Raidió Rí-Rá""#));
+        assert_eq!(mended(r#"label "Raidió""#), None);
+        assert_eq!(mended(r#"label "Radio""#), None);
+        let mut notes = Vec::new();
+        let m = import_mux("ensemble {\n id 0x2EA1\n ecc 0xe3\n label \"RaidiÃ³ RÃ­-RÃ¡\"\n shortlabel \"RÃ­-RÃ¡\"\n}\n", "a", &mut notes).unwrap();
+        assert_eq!((m.label.as_str(), m.short_label.as_str()), ("Raidió Rí-Rá", "Rí-Rá"));
+        assert!(notes.iter().any(|n| n.starts_with("texts mended")), "{notes:?}");
+    }
+}
 
 #[cfg(test)]
 mod tests {

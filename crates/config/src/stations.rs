@@ -53,6 +53,13 @@ fn service_output_id(svc: &Service, station: &str) -> String {
     if let Some(b) = svc.bandwidth_hz {
         s.push_str(&format!("-bw{b}"));
     }
+    if let Some(p) = svc.mp2_psy {
+        s.push_str(&format!("-psy{p}"));
+    }
+    if let Some(m) = svc.mp2_mode {
+        s.push('-');
+        s.push(m.letter());
+    }
     if svc.dls.is_some() || svc.sls.is_some() {
         s.push('-');
         s.push_str(if svc.id.is_empty() { station } else { &svc.id });
@@ -488,6 +495,8 @@ impl Config {
                             pad_len,
                             gain_db: st.gain_db,
                             bandwidth_hz: svc.bandwidth_hz,
+                            mp2_psy: svc.mp2_psy,
+                            mp2_mode: svc.mp2_mode,
                             dls,
                             sls,
                             pad_socket: svc.pad_socket.clone(),
@@ -506,7 +515,11 @@ impl Config {
                     kind: if codec == Codec::Mp2 { SubchannelKind::Dab } else { SubchannelKind::DabPlus },
                     bitrate,
                     protection: svc.protection.unwrap_or_else(default_protection),
-                    input: Input::Encoder { output: format!("{}/{}", st.id, out_id), external_zmq: svc.external_zmq.clone() },
+                    // encoded by an encoder of its own that sends EDI here; else by DABforge
+                    input: match svc.external_edi.clone().filter(|u| !u.trim().is_empty()) {
+                        Some(uri) => Input::Edi { uri },
+                        None => Input::Encoder { output: format!("{}/{}", st.id, out_id), external_zmq: svc.external_zmq.clone() },
+                    },
                 });
                 if svc.components.is_empty() {
                     let user_apps = if !svc.user_apps.is_empty() {
@@ -526,7 +539,10 @@ impl Config {
                 svc.pad_len = None;
                 svc.pad_kbps = None;
                 svc.external_zmq = None;
+                svc.external_edi = None;
                 svc.pad_socket = None;
+                svc.mp2_psy = None;
+                svc.mp2_mode = None;
                 svc.user_apps.clear();
                 svc.sample_rate = None;
                 svc.bandwidth_hz = None;
@@ -559,6 +575,8 @@ impl Config {
                     pad_len: g.pad_len.unwrap_or(DEFAULT_PAD),
                     gain_db: st.gain_db,
                     bandwidth_hz: None,
+                    mp2_psy: None,
+                    mp2_mode: None,
                     dls,
                     sls,
                     pad_socket: None,
@@ -800,7 +818,10 @@ impl Config {
                         pad_len: (out.pad_len != DEFAULT_PAD).then_some(out.pad_len),
                         pad_kbps: None,
                         external_zmq: external_zmq.clone(),
+                        external_edi: None,
                         pad_socket: out.pad_socket.clone(),
+                        mp2_psy: out.mp2_psy,
+                        mp2_mode: out.mp2_mode,
                         user_apps: if apps == default_apps { Vec::new() } else { apps },
                         sample_rate: out.sample_rate,
                         bandwidth_hz: out.bandwidth_hz,
@@ -1576,6 +1597,54 @@ bitrate = 128
         let src = &low.sources[0];
         assert_eq!(src.outputs.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["96k", "128k"]);
         assert_eq!(low.muxes[1].subchannels.iter().map(|s| s.subch_id).collect::<Vec<_>>(), [0, 1]);
+    }
+
+    #[test]
+    fn an_encoder_of_its_own_over_edi_and_mp2_settings() {
+        let text = r#"
+[[station]]
+id = "one"
+label = "Station One"
+short_label = "One"
+sid = "0x3101"
+inputs = ["http://stream.example/one"]
+
+[[station]]
+id = "two"
+label = "Station Two"
+short_label = "Two"
+sid = "0x3102"
+inputs = ["http://stream.example/two"]
+
+[[mux]]
+id = "a"
+eid = "0x3001"
+ecc = "0xE2"
+label = "A"
+short_label = "A"
+[[mux.service]]
+station = "one"
+bitrate = 96
+external_edi = "tcp://0.0.0.0:9001"
+pad_socket = "one"
+[[mux.service]]
+station = "two"
+bitrate = 128
+codec = "mp2"
+mp2_psy = 3
+mp2_mode = "mono"
+"#;
+        let cfg = Config::from_toml(text).unwrap();
+        let low = cfg.lowered();
+        let subs = &low.muxes[0].subchannels;
+        assert_eq!(subs[0].input, Input::Edi { uri: "tcp://0.0.0.0:9001".into() });
+        // its encoder asks DABforge for the PAD
+        assert_eq!(low.sources[0].outputs[0].pad_socket.as_deref(), Some("one"));
+        let out = &low.sources[1].outputs[0];
+        assert_eq!((out.codec, out.mp2_psy, out.mp2_mode), (Codec::Mp2, Some(3), Some(crate::Mp2Mode::Mono)));
+        assert_eq!(subs[1].kind, SubchannelKind::Dab);
+        let errors: Vec<_> = crate::validate::validate(&cfg).into_iter().filter(|i| i.level == crate::validate::Level::Error).collect();
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]

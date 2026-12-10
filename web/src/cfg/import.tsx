@@ -50,24 +50,45 @@ export function ImportPage() {
   const [siUrl, setSiUrl] = useState('')
   const [busy, setBusy] = useState(false)
   // the answer, shown in the card whose button was pressed
-  const [out, setOut] = useState<{ card: string; ok: boolean; text: string; notes: string[] } | null>(null)
+  const [out, setOut] = useState<{
+    card: string
+    ok: boolean
+    text: string
+    notes: string[]
+  } | null>(null)
 
   const send = async (card: string, path: string, body: object, what: string) => {
     setBusy(true)
     setOut(null)
     const done = (o: { ok: boolean; text: string; notes: string[] }) => setOut({ card, ...o })
     try {
-      const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: e.cfg, ...body }) })
+      const r = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: e.cfg, ...body }),
+      })
       const raw = await r.text()
-      let v: { ok?: boolean; config?: unknown; notes?: string[]; error?: string } = {}
+      let v: {
+        ok?: boolean
+        config?: unknown
+        notes?: string[]
+        error?: string
+      } = {}
       try {
         v = JSON.parse(raw)
       } catch {
-        v = { ok: false, error: `HTTP ${r.status}: ${raw.slice(0, 300) || r.statusText}` }
+        v = {
+          ok: false,
+          error: `HTTP ${r.status}: ${raw.slice(0, 300) || r.statusText}`,
+        }
       }
       if (v.ok) {
         e.replace(v.config)
-        done({ ok: true, text: `${what} taken in, not saved yet: look the stations over (their streams first), then press the orange "review" button at the top to apply.`, notes: v.notes ?? [] })
+        done({
+          ok: true,
+          text: `${what} taken in, not saved yet: look the stations over (their streams first), then press the orange "review" button at the top to apply.`,
+          notes: v.notes ?? [],
+        })
       } else done({ ok: false, text: v.error ?? `HTTP ${r.status}`, notes: [] })
     } catch (x) {
       done({ ok: false, text: String(x), notes: [] })
@@ -77,7 +98,11 @@ export function ImportPage() {
 
   return (
     <>
-      <Card id="import-mux" title="An ODR-DabMux setup" note="Its mux.conf becomes a mux of this config, its services stations; the compose file or the Supervisor programs of its encoders (odr-audioenc, odr-padenc) give them their streams, texts and slides.">
+      <Card
+        id="import-mux"
+        title="An ODR-DabMux setup"
+        note="Its mux.conf becomes a mux of this config, its services stations; the compose file or the Supervisor programs of its encoders (odr-audioenc, odr-padenc) give them their streams, texts and slides."
+      >
         <FileText label="mux.conf" hint="the config of ODR-DabMux (the info format)" value={mux} onChange={setMux} accept=".conf,.mux,.info,text/plain" />
         <FileText
           label="The encoders"
@@ -96,7 +121,11 @@ export function ImportPage() {
         </Row>
         {out?.card === 'mux' && <Result out={out} />}
       </Card>
-      <Card id="import-si" title="The SI.xml of a programme guide" note="From ODR-SPI-Generator (MPBNL SPI WebFrontend), hybridspi or a RadioDNS server: each station of this config with the SId of a service there gets its description, logos and streams, where it has none yet.">
+      <Card
+        id="import-si"
+        title="The SI.xml of a programme guide"
+        note="From ODR-SPI-Generator (MPBNL SPI WebFrontend), hybridspi or a RadioDNS server: each station of this config with the SId of a service there gets its description, logos and streams, where it has none yet."
+      >
         <FileText label="SI.xml" hint="the document; logos it names by a relative path are looked for next to its address below" value={si} onChange={setSi} accept=".xml,text/xml" />
         <Row label="Or its address" hint="e.g. http://spi.example/radiodns/spi/3.1/SI.xml">
           <input className="input" value={siUrl} onChange={(x) => setSiUrl(x.target.value)} placeholder="https://…/SI.xml" />

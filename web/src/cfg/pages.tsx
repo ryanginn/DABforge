@@ -617,9 +617,49 @@ export function ServicePage({
         >
           <SelF p={[...p, "protection"]} options={PROTECTIONS} def="3-A" />
         </Row>
-        <Row label="Codec">
+        <Row
+          label="Codec"
+          hint="DAB+: AAC-LC, HE-AAC v1 or v2 (auto: chosen from the bitrate, as odr-audioenc does); MP2 for old DAB radios"
+        >
           <SelF p={[...p, "codec"]} options={CODECS} def="auto" opt />
         </Row>
+        {s.codec === "mp2" && (
+          <>
+            <Row
+              label="Psychoacoustic model"
+              hint="of the MP2 encoder (odr-audioenc --dabpsy)"
+            >
+              <SelF
+                p={[...p, "mp2_psy"]}
+                options={[
+                  [0, "0"],
+                  [1, "1 (the usual one)"],
+                  [2, "2"],
+                  [3, "3"],
+                ]}
+                def={1}
+                opt
+                num
+              />
+            </Row>
+            <Row
+              label="Channel mode"
+              hint="odr-audioenc --dabmode; mono puts both channels in one"
+            >
+              <SelF
+                p={[...p, "mp2_mode"]}
+                options={[
+                  ["joint", "joint stereo"],
+                  ["stereo", "stereo"],
+                  ["dual", "dual channel"],
+                  ["mono", "mono"],
+                ]}
+                def="joint"
+                opt
+              />
+            </Row>
+          </>
+        )}
         <Row label="Room in the mux">
           <span className="set-value">
             {cu} CU, {((cu / CUS) * 100).toFixed(1)} %
@@ -690,11 +730,14 @@ export function ServicePage({
         <Row label="Sample rate" hint="of the sound on air">
           <SelF
             p={[...p, "sample_rate"]}
-            options={[
-              [48000, "48 kHz"],
-              [32000, "32 kHz"],
-              [24000, "24 kHz (MP2 only)"],
-            ]}
+            options={
+              s.codec === "mp2"
+                ? [[48000, "48 kHz"]]
+                : [
+                    [48000, "48 kHz"],
+                    [32000, "32 kHz"],
+                  ]
+            }
             none="from the codec"
             num
           />
@@ -720,9 +763,15 @@ export function ServicePage({
         </Row>
       </Card>
       <Card
-        title="Old encoder"
-        note="Only while odr-audioenc still encodes this station outside DABforge."
+        title="Encoded elsewhere"
+        note="Only when an encoder of your own (odr-audioenc) encodes this station instead of DABforge: the mux takes what it sends. The station's stream address is not used for it then."
       >
+        <Row
+          label="EDI from an encoder"
+          hint="the address the mux listens on: odr-audioenc ... -e tcp://<this host>:<port>"
+        >
+          <TextF p={[...p, "external_edi"]} mono opt ph="tcp://0.0.0.0:9001" />
+        </Row>
         <Row
           label="ZMQ from odr-audioenc"
           hint="odr-audioenc ... -o tcp://<this host>:<port>"
@@ -731,7 +780,7 @@ export function ServicePage({
         </Row>
         <Row
           label="Its PAD socket"
-          hint="DABforge answers its PAD requests there"
+          hint="odr-audioenc --pad-socket: DABforge answers its PAD requests there, so the text and slides stay the station's"
         >
           <TextF p={[...p, "pad_socket"]} mono opt ph="/padenc/dab" />
         </Row>

@@ -1553,6 +1553,21 @@ textarea.toml {
   overflow-wrap: anywhere;
 }
 
+.source-changes {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.source-command {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  user-select: all;
+}
+
 .import-result {
   margin: 4px 16px 14px;
   padding: 10px 12px;

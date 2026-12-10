@@ -304,6 +304,19 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
             if o.pad_len > 196 {
                 c.error(&oplace, format!("PAD {} bytes, max 196", o.pad_len));
             }
+            match (o.codec, o.sample_rate) {
+                (_, None) => {}
+                (Codec::Mp2, Some(r)) if r != 48_000 => c.error(&oplace, format!("MP2 is encoded at 48 kHz here, not {r} Hz")),
+                (Codec::Mp2, _) => {}
+                (_, Some(r)) if r != 48_000 && r != 32_000 => c.error(&oplace, format!("DAB+ is encoded at 48 or 32 kHz, not {r} Hz")),
+                _ => {}
+            }
+            if o.mp2_psy.is_some_and(|p| p > 3) {
+                c.error(&oplace, "the psychoacoustic model of MP2 is 0..3");
+            }
+            if o.codec != Codec::Mp2 && (o.mp2_psy.is_some() || o.mp2_mode.is_some()) {
+                c.warning(&oplace, "psychoacoustic model and channel mode are for MP2 only: not used with DAB+");
+            }
             outputs.insert(format!("{}/{}", s.id, o.id), o.bitrate);
         }
     }
@@ -451,12 +464,18 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
                 c.warning(&splace, "no components");
             }
             let mut audio = false;
+            let mut here = HashSet::new();
             for comp in &s.components {
                 match m.subchannels.iter().find(|x| x.id == comp.subchannel) {
                     None => c.error(&splace, format!("sub-channel '{}' does not exist", comp.subchannel)),
                     Some(sub) => {
                         audio |= sub.kind.is_audio();
                         *used_subch.entry(sub.id.as_str()).or_default() += 1;
+                        // a component may be shared by several services (EN 300 401, 6.3.1), but
+                        // within one it is there once
+                        if !here.insert(sub.id.as_str()) {
+                            c.error(&splace, format!("sub-channel '{}' is in it twice", sub.id));
+                        }
                     }
                 }
             }
@@ -465,10 +484,10 @@ pub fn validate(cfg: &Config) -> Vec<Issue> {
             }
         }
         for s in &m.subchannels {
-            match used_subch.get(s.id.as_str()).copied().unwrap_or(0) {
-                0 => c.warning(&format!("{place} / subchannel {}", s.id), "not used by any service"),
-                1 => {}
-                n => c.error(&format!("{place} / subchannel {}", s.id), format!("used by {n} components")),
+            // more than one is fine: a component shared by services (a secondary component of
+            // one that is the main one of another), as ODR-DabMux allows
+            if !used_subch.contains_key(s.id.as_str()) {
+                c.warning(&format!("{place} / subchannel {}", s.id), "not used by any service");
             }
         }
 

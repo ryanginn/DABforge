@@ -129,6 +129,8 @@ fn encoder_output(c: &Container, bitrate: u32, notes: &mut Vec<String>) -> Encod
         pad_len: parse_env(env, "AUDIOENC_PAD").unwrap_or(40),
         gain_db: None,
         bandwidth_hz: None,
+        mp2_psy: None,
+        mp2_mode: None,
         dls: None,
         sls: None,
         pad_socket: None,
