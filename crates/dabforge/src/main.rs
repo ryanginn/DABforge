@@ -6,6 +6,7 @@ mod editing;
 mod encoders;
 mod events;
 mod exchange;
+mod import;
 mod listen;
 mod looks_edit;
 mod meter;
@@ -43,7 +44,7 @@ enum Cmd {
     /// Render one slide to a JPEG file (to check styles, fonts and logos).
     Slide {
         /// a look (split, diagonal, caption, band, circle, triptych, type, duotone, lower, frame,
-        /// polaroid, nownext, recent, clock, mesh, logo) or "notice"
+        /// polaroid, nownext, recent, clock, mesh, logo; sl-default … sl-modern, sls-generator: docs/SWIFTLINK.md) or "notice"
         #[arg(long, default_value = "split")]
         style: String,
         /// where the colours come from: cover, logo or own (with --accent)
@@ -127,6 +128,19 @@ enum Cmd {
         /// write the config here instead of stdout
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// the SI.xml of the programme guide of the old setup (ODR-SPI-Generator, hybridspi): the
+        /// descriptions, logos and streams of the stations it names are taken too
+        #[arg(long)]
+        si_xml: Option<PathBuf>,
+    },
+    /// Take the descriptions, logos and streams of the stations of a config from the SI.xml of
+    /// another programme-guide generator (ODR-SPI-Generator, hybridspi). Logos go next to the
+    /// config, in its media folder.
+    ImportSi {
+        /// the DABforge config to fill in (written back)
+        config: PathBuf,
+        /// the SI.xml file, or its web address
+        si_xml: String,
     },
     /// Write a first config: the web UI on every address of this machine, an administrator with a
     /// password made up here and shown once. Does nothing when the file is there.
@@ -344,7 +358,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let cfg = Config::from_toml(&read(&config)?).with_context(|| format!("parsing {}", config.display()))?;
             Ok(exit(report(&cfg)))
         }
-        Cmd::Import { mux_conf, compose, mux_id, into, output } => {
+        Cmd::ImportSi { config, si_xml } => {
+            let cfg = Config::from_toml(&read(&config)?).with_context(|| format!("parsing {}", config.display()))?;
+            let (xml, base) = if si_xml.starts_with("http") {
+                (ureq::get(&si_xml).call().map_err(|e| anyhow::anyhow!("{si_xml}: {e}"))?.into_string()?, Some(si_xml.clone()))
+            } else {
+                let p = PathBuf::from(&si_xml);
+                (read(&p)?, std::fs::canonicalize(&p).ok().and_then(|p| p.parent().map(|d| d.display().to_string())))
+            };
+            let (cfg, notes) = import::si_xml(cfg, &xml, base.as_deref(), &config.with_extension("media"));
+            std::fs::write(&config, cfg.to_toml()?).with_context(|| format!("writing {}", config.display()))?;
+            for note in &notes {
+                eprintln!("note: {note}");
+            }
+            Ok(exit(report(&cfg)))
+        }
+        Cmd::Import { mux_conf, compose, mux_id, into, output, si_xml } => {
             let mux_text = read(&mux_conf)?;
             let compose_text = compose.as_deref().map(read).transpose()?;
             let mut imported = dabforge_odr::import(&mux_text, compose_text.as_deref(), &mux_id).map_err(anyhow::Error::msg)?;
@@ -361,6 +390,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             // stations wherever the imported setup allows
             imported.config = imported.config.upgraded();
+            if let Some(si) = &si_xml {
+                let media = output.as_ref().map(|o| o.with_extension("media")).unwrap_or_else(|| PathBuf::from("dabforge.media"));
+                let base = std::fs::canonicalize(si).ok().and_then(|p| p.parent().map(|d| d.display().to_string()));
+                let (cfg, notes) = import::si_xml(imported.config, &read(si)?, base.as_deref(), &media);
+                imported.config = cfg;
+                imported.notes.extend(notes);
+            }
             // what the old setup kept in its own folders comes along: it can be switched off after
             match &output {
                 Some(path) => dabforge_odr::take_in_files(&mut imported.config, &path.with_extension("media"), &mut imported.notes),

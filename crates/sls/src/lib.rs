@@ -8,6 +8,7 @@ pub mod html;
 #[rustfmt::skip]
 mod house;
 pub mod icons;
+pub mod layouts;
 pub mod looks;
 pub mod notices;
 pub mod styles;

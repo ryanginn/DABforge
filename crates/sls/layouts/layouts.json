@@ -1,0 +1,2443 @@
+[
+ {
+  "id": "sls-generator",
+  "about": "the slide of mrwish7's DAB SLS Generator: the cover on a blur of itself, the logo beside it, artist and title on a black bar; the station's own colour is the ground",
+  "layout": {
+   "name": "DAB SLS Generator (cover, logo, black bar)",
+   "width": 320,
+   "height": 240,
+   "accent": "#ffffff",
+   "background": {
+    "type": "blurred_art",
+    "blur": 8,
+    "dim": "#ffffffb0",
+    "color": "#ffffff"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 180,
+     "w": 320,
+     "h": 60,
+     "color": "#000000"
+    },
+    {
+     "type": "art",
+     "x": 15,
+     "y": 20,
+     "w": 140,
+     "h": 140,
+     "fit": "cover",
+     "border": 2,
+     "border_color": "#424242ff",
+     "src": ""
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 180,
+     "y": 30,
+     "w": 120,
+     "h": 120,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 10,
+     "y": 187,
+     "size": 20,
+     "font": "roboto-condensed-semibold.ttf",
+     "color": "#ffffff",
+     "baseline": "top",
+     "max_width": 288,
+     "overflow": "truncate"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 10,
+     "y": 212,
+     "size": 20,
+     "font": "roboto-condensed.ttf",
+     "color": "#ffffff",
+     "baseline": "top",
+     "max_width": 288,
+     "overflow": "truncate"
+    }
+   ]
+  },
+  "station": {
+   "name": "DAB SLS Generator (logo)",
+   "width": 320,
+   "height": 240,
+   "accent": "#ffffff",
+   "background": {
+    "type": "solid",
+    "color": "#ffffff"
+   },
+   "layers": [
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 40,
+     "y": 0,
+     "w": 240,
+     "h": 240,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-default",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Default (art, blurred background, text bar)",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "blurred_art",
+    "blur": 8,
+    "color": "#101014"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 90,
+     "y": 22,
+     "w": 140,
+     "h": 140,
+     "fit": "cover",
+     "border": 2,
+     "border_color": "#373834b4",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 185,
+     "w": 320,
+     "h": 55,
+     "color": "#000000b4"
+    },
+    {
+     "type": "image",
+     "src": "station:square",
+     "x": 0,
+     "y": 185,
+     "w": 55,
+     "h": 55,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 65,
+     "y": 204,
+     "size": 20,
+     "font": "font2.ttf",
+     "color": "#ffffff",
+     "max_width": 250,
+     "uppercase": true,
+     "group": "nowplaying",
+     "stroke": 1
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 65,
+     "y": 223,
+     "size": 20,
+     "font": "font1.ttf",
+     "color": "#ffffff",
+     "max_width": 250,
+     "group": "nowplaying",
+     "stroke": 1
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-simple",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Simple (art fills the frame)",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "solid",
+    "color": "#000000"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 0,
+     "y": 0,
+     "w": 320,
+     "h": 240,
+     "fit": "height",
+     "src": "station:logo"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-now-playing-bold",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Now playing (bold card)",
+   "width": 320,
+   "height": 240,
+   "accent": "#ffcc00",
+   "background": {
+    "type": "solid",
+    "color": "#ffcc00"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 8,
+     "y": 8,
+     "w": 304,
+     "h": 224,
+     "color": "#ffffff"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 20,
+     "y": 20,
+     "size": 40,
+     "font": "font2.ttf",
+     "color": "#ffcc00",
+     "max_width": 280,
+     "uppercase": true,
+     "baseline": "top",
+     "lines": 2,
+     "min_size": 20
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 20,
+     "y": 132,
+     "size": 28,
+     "font": "font2.ttf",
+     "color": "#000000",
+     "max_width": 190,
+     "baseline": "top",
+     "lines": 3,
+     "min_size": 14
+    },
+    {
+     "type": "art",
+     "x": 222,
+     "y": 142,
+     "w": 88,
+     "h": 88,
+     "fit": "cover",
+     "border": 3,
+     "border_color": "#ffcc00ff",
+     "src": "station:square"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-art-centred",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Album art centred (no logo)",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "blurred_art",
+    "blur": 14,
+    "dim": "#00000055",
+    "color": "#26211e"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 82,
+     "y": 8,
+     "w": 156,
+     "h": 156,
+     "fit": "cover",
+     "border": 2,
+     "border_color": "#00000066",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 170,
+     "w": 320,
+     "h": 70,
+     "color": "#1e1a18d9"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 160,
+     "y": 192,
+     "size": 22,
+     "font": "font2.ttf",
+     "color": "#ffffff",
+     "align": "center",
+     "max_width": 300,
+     "min_size": 13
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 160,
+     "y": 222,
+     "size": 19,
+     "font": "font1.ttf",
+     "color": "#e8e8e8",
+     "align": "center",
+     "max_width": 300,
+     "min_size": 12
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-art-large-logo",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Large album art, logo in the bar",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "blurred_art",
+    "blur": 14,
+    "dim": "#ffffff33",
+    "color": "#d9d9d9"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 78,
+     "y": 6,
+     "w": 164,
+     "h": 164,
+     "fit": "cover",
+     "border": 1,
+     "border_color": "#00000055",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 178,
+     "w": 320,
+     "h": 62,
+     "color": "#2b2b2be6"
+    },
+    {
+     "type": "image",
+     "src": "station:square",
+     "x": 5,
+     "y": 183,
+     "w": 52,
+     "h": 52,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 66,
+     "y": 199,
+     "size": 17,
+     "font": "font2.ttf",
+     "color": "#ffffff",
+     "max_width": 246,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 66,
+     "y": 222,
+     "size": 15,
+     "font": "font1.ttf",
+     "color": "#dddddd",
+     "max_width": 246,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-full-cover",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Full-size cover, shaded top and bottom, clock",
+   "width": 320,
+   "height": 240,
+   "accent": "#e010cc",
+   "background": {
+    "type": "blurred_art",
+    "blur": 0,
+    "color": "#2a0a27"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 320,
+     "h": 78,
+     "color": "#000000d0",
+     "color2": "#00000000"
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 92,
+     "w": 320,
+     "h": 148,
+     "color": "#00000000",
+     "color2": "#000000f0"
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 10,
+     "y": 8,
+     "w": 96,
+     "h": 26,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{time}",
+     "x": 310,
+     "y": 21,
+     "size": 16,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "align": "right",
+     "max_width": 80
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 10,
+     "y": 206,
+     "size": 20,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "baseline": "bottom",
+     "max_width": 300,
+     "lines": 2,
+     "min_size": 13
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 10,
+     "y": 220,
+     "size": 14,
+     "font": "poppins-regular.ttf",
+     "color": "#e010cc",
+     "max_width": 300,
+     "min_size": 10
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 235,
+     "w": 320,
+     "h": 5,
+     "color": "#e010cc"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-blur-cover",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Blurred cover, art on the left",
+   "width": 320,
+   "height": 240,
+   "accent": "#ff3fa4",
+   "background": {
+    "type": "blurred_art",
+    "blur": 16,
+    "dim": "#000000a6",
+    "color": "#2a1530"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 14,
+     "y": 16,
+     "w": 132,
+     "h": 132,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 160,
+     "y": 66,
+     "w": 24,
+     "h": 3,
+     "color": "#ff3fa4"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 160,
+     "y": 76,
+     "size": 20,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "uppercase": true,
+     "baseline": "top",
+     "max_width": 150,
+     "lines": 2,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 160,
+     "y": 130,
+     "size": 14,
+     "font": "poppins-regular.ttf",
+     "color": "#e6e6e6",
+     "baseline": "top",
+     "max_width": 150,
+     "min_size": 10
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 14,
+     "y": 168,
+     "w": 150,
+     "h": 60,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-split-light",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Light panel, cover on the right",
+   "width": 320,
+   "height": 240,
+   "accent": "#ff2a3d",
+   "background": {
+    "type": "solid",
+    "color": "#ffffff"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 166,
+     "y": 0,
+     "w": 154,
+     "h": 240,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 160,
+     "y": 0,
+     "w": 6,
+     "h": 240,
+     "color": "#ff2a3d"
+    },
+    {
+     "type": "image",
+     "src": "station:logo-light",
+     "x": 12,
+     "y": 10,
+     "w": 104,
+     "h": 44,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 14,
+     "y": 88,
+     "size": 22,
+     "font": "poppins-bold.ttf",
+     "color": "#111111",
+     "uppercase": true,
+     "baseline": "top",
+     "max_width": 138,
+     "lines": 3,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 14,
+     "y": 172,
+     "size": 15,
+     "font": "poppins-regular.ttf",
+     "color": "#ff2a3d",
+     "baseline": "top",
+     "max_width": 138,
+     "lines": 1,
+     "min_size": 10
+    },
+    {
+     "type": "text",
+     "text": "{time}",
+     "x": 14,
+     "y": 222,
+     "size": 13,
+     "font": "poppins-bold.ttf",
+     "color": "#9a9a9a",
+     "max_width": 80
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-grey-bands",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Grey, boxed cover, black bands",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "solid",
+    "color": "#4a4a4a"
+   },
+   "layers": [
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 8,
+     "y": 8,
+     "w": 96,
+     "h": 50,
+     "fit": "contain"
+    },
+    {
+     "type": "rect",
+     "x": 148,
+     "y": 6,
+     "w": 166,
+     "h": 164,
+     "color": "#000000"
+    },
+    {
+     "type": "art",
+     "x": 152,
+     "y": 10,
+     "w": 158,
+     "h": 156,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 6,
+     "y": 146,
+     "w": 136,
+     "h": 24,
+     "color": "#000000"
+    },
+    {
+     "type": "text",
+     "text": "NOW PLAYING:",
+     "x": 10,
+     "y": 158,
+     "size": 15,
+     "font": "poppins-regular.ttf",
+     "color": "#ffffff",
+     "max_width": 128
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 176,
+     "w": 320,
+     "h": 32,
+     "color": "#000000"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 8,
+     "y": 192,
+     "size": 20,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "max_width": 304,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 8,
+     "y": 223,
+     "size": 17,
+     "font": "poppins-regular.ttf",
+     "color": "#ffffff",
+     "max_width": 304,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-dark-stripe",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Cover left, colour stripe, dark panel",
+   "width": 320,
+   "height": 240,
+   "accent": "#e0242f",
+   "background": {
+    "type": "solid",
+    "color": "#1b1b1d"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 0,
+     "y": 0,
+     "w": 152,
+     "h": 240,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 152,
+     "y": 0,
+     "w": 5,
+     "h": 240,
+     "color": "#e0242f"
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 170,
+     "y": 12,
+     "w": 140,
+     "h": 40,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 172,
+     "y": 124,
+     "size": 30,
+     "font": "oswald-semibold.ttf",
+     "color": "#ffffff",
+     "uppercase": true,
+     "baseline": "top",
+     "max_width": 138,
+     "lines": 2,
+     "min_size": 14
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 172,
+     "y": 206,
+     "size": 14,
+     "font": "poppins-regular.ttf",
+     "color": "#b9b9be",
+     "baseline": "top",
+     "max_width": 138,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-tall-capitals",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Tall capitals on a colour gradient",
+   "width": 320,
+   "height": 240,
+   "accent": "#2b0f5c",
+   "background": {
+    "type": "gradient",
+    "color": "#2b0f5c",
+    "color2": "#4e1b8c"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 214,
+     "y": 14,
+     "w": 92,
+     "h": 92,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 14,
+     "y": 30,
+     "size": 42,
+     "font": "bebas-neue.ttf",
+     "color": "#ffb21e",
+     "uppercase": true,
+     "baseline": "top",
+     "max_width": 192,
+     "lines": 3,
+     "min_size": 20
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 14,
+     "y": 162,
+     "size": 16,
+     "font": "poppins-regular.ttf",
+     "color": "#ffffff",
+     "baseline": "top",
+     "max_width": 196,
+     "lines": 2,
+     "min_size": 10
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 212,
+     "y": 170,
+     "w": 100,
+     "h": 60,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-centred-dim",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Darkened cover, centred text",
+   "width": 320,
+   "height": 240,
+   "accent": "#ff9ec7",
+   "background": {
+    "type": "blurred_art",
+    "blur": 0,
+    "dim": "#1a0a1fcc",
+    "color": "#1a0a1f"
+   },
+   "layers": [
+    {
+     "type": "image",
+     "src": "station:square",
+     "x": 10,
+     "y": 10,
+     "w": 44,
+     "h": 44,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 160,
+     "y": 140,
+     "size": 34,
+     "font": "oswald-semibold.ttf",
+     "color": "#ffffff",
+     "uppercase": true,
+     "align": "center",
+     "max_width": 300,
+     "min_size": 15
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 160,
+     "y": 176,
+     "size": 16,
+     "font": "poppins-regular.ttf",
+     "color": "#ff9ec7",
+     "align": "center",
+     "max_width": 300,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-tuning-dial",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Tuning dial",
+   "width": 320,
+   "height": 240,
+   "accent": "#e8452c",
+   "background": {
+    "type": "solid",
+    "color": "#2b2420"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 14,
+     "y": 14,
+     "w": 104,
+     "h": 104,
+     "fit": "cover",
+     "border": 3,
+     "border_color": "#d9c9a3ff",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 132,
+     "y": 22,
+     "size": 20,
+     "font": "poppins-bold.ttf",
+     "color": "#f4ead2",
+     "baseline": "top",
+     "max_width": 176,
+     "lines": 2,
+     "min_size": 12
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 132,
+     "y": 78,
+     "size": 15,
+     "font": "poppins-regular.ttf",
+     "color": "#c9b88f",
+     "baseline": "top",
+     "max_width": 176,
+     "lines": 2,
+     "min_size": 10
+    },
+    {
+     "type": "rect",
+     "x": 10,
+     "y": 150,
+     "w": 300,
+     "h": 76,
+     "color": "#1a1512",
+     "radius": 4
+    },
+    {
+     "type": "rect",
+     "x": 24,
+     "y": 170,
+     "w": 2,
+     "h": 18,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 37,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 50,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 63,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 76,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 89,
+     "y": 170,
+     "w": 2,
+     "h": 18,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 102,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 115,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 128,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 141,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 154,
+     "y": 170,
+     "w": 2,
+     "h": 18,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 167,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 180,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 193,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 206,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 219,
+     "y": 170,
+     "w": 2,
+     "h": 18,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 232,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 245,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 258,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 271,
+     "y": 176,
+     "w": 2,
+     "h": 10,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "rect",
+     "x": 284,
+     "y": 170,
+     "w": 2,
+     "h": 18,
+     "color": "#d9c9a3"
+    },
+    {
+     "type": "text",
+     "text": "88",
+     "x": 25,
+     "y": 204,
+     "size": 12,
+     "font": "poppins-regular.ttf",
+     "color": "#d9c9a3",
+     "align": "center",
+     "max_width": 40
+    },
+    {
+     "type": "text",
+     "text": "92",
+     "x": 90,
+     "y": 204,
+     "size": 12,
+     "font": "poppins-regular.ttf",
+     "color": "#d9c9a3",
+     "align": "center",
+     "max_width": 40
+    },
+    {
+     "type": "text",
+     "text": "96",
+     "x": 155,
+     "y": 204,
+     "size": 12,
+     "font": "poppins-regular.ttf",
+     "color": "#d9c9a3",
+     "align": "center",
+     "max_width": 40
+    },
+    {
+     "type": "text",
+     "text": "100",
+     "x": 220,
+     "y": 204,
+     "size": 12,
+     "font": "poppins-regular.ttf",
+     "color": "#d9c9a3",
+     "align": "center",
+     "max_width": 40
+    },
+    {
+     "type": "text",
+     "text": "104",
+     "x": 285,
+     "y": 204,
+     "size": 12,
+     "font": "poppins-regular.ttf",
+     "color": "#d9c9a3",
+     "align": "center",
+     "max_width": 40
+    },
+    {
+     "type": "text",
+     "text": "108",
+     "x": 285,
+     "y": 204,
+     "size": 12,
+     "font": "poppins-regular.ttf",
+     "color": "#d9c9a3",
+     "align": "center",
+     "max_width": 40
+    },
+    {
+     "type": "rect",
+     "x": 196,
+     "y": 158,
+     "w": 3,
+     "h": 60,
+     "color": "#e8452c"
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 236,
+     "y": 154,
+     "w": 70,
+     "h": 16,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-poster",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Poster",
+   "width": 320,
+   "height": 240,
+   "accent": "#e8452c",
+   "background": {
+    "type": "solid",
+    "color": "#f2f0eb"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 14,
+     "h": 240,
+     "color": "#e8452c"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 30,
+     "y": 16,
+     "size": 46,
+     "font": "oswald-semibold.ttf",
+     "color": "#111111",
+     "uppercase": true,
+     "baseline": "top",
+     "max_width": 196,
+     "lines": 3,
+     "min_size": 20
+    },
+    {
+     "type": "art",
+     "x": 236,
+     "y": 16,
+     "w": 70,
+     "h": 70,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "rect",
+     "x": 30,
+     "y": 192,
+     "w": 276,
+     "h": 2,
+     "color": "#111111"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 30,
+     "y": 216,
+     "size": 15,
+     "font": "poppins-bold.ttf",
+     "color": "#111111",
+     "max_width": 190,
+     "min_size": 10
+    },
+    {
+     "type": "image",
+     "src": "station:logo-light",
+     "x": 236,
+     "y": 202,
+     "w": 70,
+     "h": 28,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-record",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Record sleeve and disc",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "solid",
+    "color": "#f3efe6"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 108,
+     "y": 22,
+     "w": 150,
+     "h": 150,
+     "radius": 75,
+     "color": "#141414"
+    },
+    {
+     "type": "rect",
+     "x": 128,
+     "y": 42,
+     "w": 110,
+     "h": 110,
+     "radius": 55,
+     "color": "#1f1f1f"
+    },
+    {
+     "type": "rect",
+     "x": 163,
+     "y": 77,
+     "w": 40,
+     "h": 40,
+     "radius": 20,
+     "color": "#e04e39"
+    },
+    {
+     "type": "rect",
+     "x": 180,
+     "y": 94,
+     "w": 6,
+     "h": 6,
+     "radius": 3,
+     "color": "#f3efe6"
+    },
+    {
+     "type": "art",
+     "x": 20,
+     "y": 22,
+     "w": 150,
+     "h": 150,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 20,
+     "y": 194,
+     "size": 18,
+     "font": "poppins-bold.ttf",
+     "color": "#1b1b1b",
+     "max_width": 280,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 20,
+     "y": 218,
+     "size": 14,
+     "font": "poppins-regular.ttf",
+     "color": "#6b6b6b",
+     "max_width": 206,
+     "min_size": 10
+    },
+    {
+     "type": "image",
+     "src": "station:logo-light",
+     "x": 236,
+     "y": 202,
+     "w": 76,
+     "h": 32,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-instant-photo",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Instant photo",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "blurred_art",
+    "blur": 20,
+    "dim": "#00000080",
+    "color": "#2b3a4a"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 74,
+     "y": 8,
+     "w": 172,
+     "h": 224,
+     "radius": 3,
+     "color": "#00000040"
+    },
+    {
+     "type": "rect",
+     "x": 70,
+     "y": 4,
+     "w": 172,
+     "h": 224,
+     "radius": 3,
+     "color": "#fbfaf7"
+    },
+    {
+     "type": "art",
+     "x": 80,
+     "y": 14,
+     "w": 152,
+     "h": 152,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 156,
+     "y": 186,
+     "size": 15,
+     "font": "poppins-bold.ttf",
+     "color": "#222222",
+     "align": "center",
+     "max_width": 152,
+     "min_size": 10
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 156,
+     "y": 207,
+     "size": 12,
+     "font": "poppins-regular.ttf",
+     "color": "#555555",
+     "align": "center",
+     "max_width": 152,
+     "min_size": 9
+    },
+    {
+     "type": "image",
+     "src": "station:square",
+     "x": 8,
+     "y": 8,
+     "w": 40,
+     "h": 40,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-big-clock",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Big clock with the song",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "gradient",
+    "color": "#0f172a",
+    "color2": "#1e293b"
+   },
+   "layers": [
+    {
+     "type": "text",
+     "text": "{time}",
+     "x": 16,
+     "y": 14,
+     "size": 66,
+     "font": "oswald-semibold.ttf",
+     "color": "#ffffff",
+     "baseline": "top",
+     "max_width": 190
+    },
+    {
+     "type": "text",
+     "text": "{day}",
+     "x": 18,
+     "y": 104,
+     "size": 14,
+     "font": "poppins-regular.ttf",
+     "color": "#94a3b8",
+     "baseline": "top",
+     "max_width": 190
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 214,
+     "y": 18,
+     "w": 94,
+     "h": 44,
+     "fit": "contain"
+    },
+    {
+     "type": "rect",
+     "x": 16,
+     "y": 132,
+     "w": 288,
+     "h": 1,
+     "color": "#ffffff33"
+    },
+    {
+     "type": "art",
+     "x": 16,
+     "y": 146,
+     "w": 80,
+     "h": 80,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 108,
+     "y": 172,
+     "size": 18,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "max_width": 198,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 108,
+     "y": 198,
+     "size": 14,
+     "font": "poppins-regular.ttf",
+     "color": "#cbd5e1",
+     "max_width": 198,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-clean-white",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Clean white, accent rule",
+   "width": 320,
+   "height": 240,
+   "accent": "#2563eb",
+   "background": {
+    "type": "solid",
+    "color": "#fafafa"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 16,
+     "y": 16,
+     "w": 124,
+     "h": 124,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "image",
+     "src": "station:logo-light",
+     "x": 168,
+     "y": 20,
+     "w": 136,
+     "h": 52,
+     "fit": "contain"
+    },
+    {
+     "type": "rect",
+     "x": 16,
+     "y": 156,
+     "w": 40,
+     "h": 4,
+     "color": "#2563eb"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 16,
+     "y": 170,
+     "size": 20,
+     "font": "poppins-bold.ttf",
+     "color": "#111827",
+     "baseline": "top",
+     "max_width": 288,
+     "min_size": 12
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 16,
+     "y": 202,
+     "size": 15,
+     "font": "poppins-regular.ttf",
+     "color": "#4b5563",
+     "baseline": "top",
+     "max_width": 288,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-colour-wash",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Colour wash over the cover",
+   "width": 320,
+   "height": 240,
+   "accent": "#5b21b6",
+   "background": {
+    "type": "blurred_art",
+    "blur": 0,
+    "dim": "#5b21b6c4",
+    "color": "#4c1d95"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 140,
+     "w": 320,
+     "h": 100,
+     "color": "#00000000",
+     "color2": "#000000a0"
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 14,
+     "y": 12,
+     "w": 100,
+     "h": 36,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{time}",
+     "x": 306,
+     "y": 30,
+     "size": 16,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "align": "right",
+     "max_width": 80
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 16,
+     "y": 158,
+     "size": 34,
+     "font": "bebas-neue.ttf",
+     "color": "#ffffff",
+     "uppercase": true,
+     "baseline": "top",
+     "max_width": 288,
+     "min_size": 16
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 16,
+     "y": 198,
+     "size": 16,
+     "font": "poppins-bold.ttf",
+     "color": "#fde68a",
+     "baseline": "top",
+     "max_width": 288,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-up-next",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Up next (the next song in a strip)",
+   "width": 320,
+   "height": 240,
+   "accent": "#e010cc",
+   "background": {
+    "type": "blurred_art",
+    "blur": 18,
+    "dim": "#000000b0",
+    "color": "#111111"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 14,
+     "y": 14,
+     "w": 140,
+     "h": 140,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 170,
+     "y": 14,
+     "w": 90,
+     "h": 26,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 170,
+     "y": 62,
+     "size": 20,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "baseline": "top",
+     "max_width": 138,
+     "lines": 3,
+     "min_size": 12
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 170,
+     "y": 136,
+     "size": 13,
+     "font": "poppins-regular.ttf",
+     "color": "#dddddd",
+     "max_width": 138,
+     "min_size": 10
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 172,
+     "w": 320,
+     "h": 68,
+     "color": "#000000cc",
+     "show_if": "{next_title}"
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 172,
+     "w": 6,
+     "h": 68,
+     "color": "#e010cc",
+     "show_if": "{next_title}"
+    },
+    {
+     "type": "text",
+     "text": "Next",
+     "x": 18,
+     "y": 192,
+     "size": 13,
+     "font": "poppins-bold.ttf",
+     "color": "#e010cc",
+     "max_width": 60,
+     "show_if": "{next_title}"
+    },
+    {
+     "type": "text",
+     "text": "{next_artist} – {next_title}",
+     "x": 18,
+     "y": 218,
+     "size": 17,
+     "font": "poppins-regular.ttf",
+     "color": "#ffffff",
+     "max_width": 290,
+     "min_size": 11,
+     "show_if": "{next_title}"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-lyric-card",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Lyric card (title in quotes)",
+   "width": 320,
+   "height": 240,
+   "accent": "#b5179e",
+   "background": {
+    "type": "solid",
+    "color": "#b5179e"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 320,
+     "h": 240,
+     "color": "#00000026"
+    },
+    {
+     "type": "text",
+     "text": "“",
+     "x": 12,
+     "y": -10,
+     "size": 130,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff40",
+     "baseline": "top",
+     "max_width": 100
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 24,
+     "y": 112,
+     "size": 36,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "baseline": "middle",
+     "max_width": 272,
+     "lines": 3,
+     "min_size": 16
+    },
+    {
+     "type": "rect",
+     "x": 24,
+     "y": 186,
+     "w": 28,
+     "h": 3,
+     "color": "#ffffff"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 24,
+     "y": 210,
+     "size": 15,
+     "font": "poppins-regular.ttf",
+     "color": "#ffffff",
+     "max_width": 190,
+     "min_size": 10
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 226,
+     "y": 196,
+     "w": 82,
+     "h": 30,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-cassette",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Cassette label",
+   "width": 320,
+   "height": 240,
+   "accent": "#e010cc",
+   "background": {
+    "type": "solid",
+    "color": "#2b2622"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 14,
+     "y": 16,
+     "w": 292,
+     "h": 208,
+     "radius": 10,
+     "color": "#1b1b1d"
+    },
+    {
+     "type": "rect",
+     "x": 26,
+     "y": 28,
+     "w": 268,
+     "h": 128,
+     "radius": 4,
+     "color": "#f1e7d0"
+    },
+    {
+     "type": "rect",
+     "x": 26,
+     "y": 28,
+     "w": 268,
+     "h": 20,
+     "color": "#e010cc"
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 34,
+     "y": 30,
+     "w": 70,
+     "h": 16,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "SIDE A",
+     "x": 286,
+     "y": 38,
+     "size": 11,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "align": "right",
+     "max_width": 80
+    },
+    {
+     "type": "rect",
+     "x": 38,
+     "y": 92,
+     "w": 244,
+     "h": 1,
+     "color": "#b9ab8c"
+    },
+    {
+     "type": "rect",
+     "x": 38,
+     "y": 124,
+     "w": 244,
+     "h": 1,
+     "color": "#b9ab8c"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 40,
+     "y": 88,
+     "size": 18,
+     "font": "poppins-bold.ttf",
+     "color": "#2a2520",
+     "baseline": "bottom",
+     "max_width": 240,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 40,
+     "y": 120,
+     "size": 15,
+     "font": "poppins-regular.ttf",
+     "color": "#4a4238",
+     "baseline": "bottom",
+     "max_width": 240,
+     "min_size": 10
+    },
+    {
+     "type": "rect",
+     "x": 90,
+     "y": 166,
+     "w": 140,
+     "h": 44,
+     "radius": 22,
+     "color": "#0f0f10"
+    },
+    {
+     "type": "rect",
+     "x": 98,
+     "y": 170,
+     "w": 36,
+     "h": 36,
+     "radius": 18,
+     "color": "#f1e7d0"
+    },
+    {
+     "type": "rect",
+     "x": 108,
+     "y": 180,
+     "w": 16,
+     "h": 16,
+     "radius": 8,
+     "color": "#0f0f10"
+    },
+    {
+     "type": "rect",
+     "x": 186,
+     "y": 170,
+     "w": 36,
+     "h": 36,
+     "radius": 18,
+     "color": "#f1e7d0"
+    },
+    {
+     "type": "rect",
+     "x": 196,
+     "y": 180,
+     "w": 16,
+     "h": 16,
+     "radius": 8,
+     "color": "#0f0f10"
+    },
+    {
+     "type": "rect",
+     "x": 140,
+     "y": 178,
+     "w": 40,
+     "h": 20,
+     "color": "#3a2a1c"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-centred-on-colour",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Cover centred on a colour, names below",
+   "width": 320,
+   "height": 240,
+   "accent": "#127b94",
+   "background": {
+    "type": "solid",
+    "color": "#127b94"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 85,
+     "y": 8,
+     "w": 150,
+     "h": 150,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 160,
+     "y": 188,
+     "size": 25,
+     "font": "poppins-regular.ttf",
+     "color": "#ffffff",
+     "uppercase": true,
+     "align": "center",
+     "max_width": 300,
+     "min_size": 13
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 160,
+     "y": 218,
+     "size": 17,
+     "font": "poppins-regular.ttf",
+     "color": "#e6f4f8",
+     "align": "center",
+     "max_width": 300,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-date-and-song",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Cover, date and the song in capitals",
+   "width": 320,
+   "height": 240,
+   "accent": "#8a0d14",
+   "background": {
+    "type": "gradient",
+    "color": "#8a0d14",
+    "color2": "#3a0306"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 10,
+     "y": 10,
+     "w": 160,
+     "h": 160,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{date}",
+     "x": 308,
+     "y": 30,
+     "size": 22,
+     "font": "oswald-semibold.ttf",
+     "color": "#ffffff",
+     "align": "right",
+     "max_width": 132
+    },
+    {
+     "type": "text",
+     "text": "{day}",
+     "x": 308,
+     "y": 70,
+     "size": 16,
+     "font": "poppins-regular.ttf",
+     "color": "#ffe1e1",
+     "align": "right",
+     "max_width": 132
+    },
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 180,
+     "w": 320,
+     "h": 60,
+     "color": "#00000040"
+    },
+    {
+     "type": "image",
+     "src": "station:square",
+     "x": 10,
+     "y": 186,
+     "w": 48,
+     "h": 48,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 70,
+     "y": 198,
+     "size": 18,
+     "font": "oswald-semibold.ttf",
+     "color": "#ffffff",
+     "uppercase": true,
+     "max_width": 240,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 70,
+     "y": 222,
+     "size": 16,
+     "font": "oswald-semibold.ttf",
+     "color": "#ffd0d0",
+     "uppercase": true,
+     "max_width": 240,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-cover-and-logo",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Cover and logo only (no text)",
+   "width": 320,
+   "height": 240,
+   "background": {
+    "type": "blurred_art",
+    "blur": 14,
+    "dim": "#00000033",
+    "color": "#3b1f6b"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 320,
+     "h": 240,
+     "color": "#e1003c40",
+     "color2": "#1e3cb440"
+    },
+    {
+     "type": "art",
+     "x": 20,
+     "y": 20,
+     "w": 200,
+     "h": 200,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "image",
+     "src": "station:square",
+     "x": 236,
+     "y": 20,
+     "w": 68,
+     "h": 68,
+     "fit": "contain"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-navy-logo-beside",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Dark, logo beside the cover",
+   "width": 320,
+   "height": 240,
+   "accent": "#13163f",
+   "background": {
+    "type": "solid",
+    "color": "#13163f"
+   },
+   "layers": [
+    {
+     "type": "art",
+     "x": 12,
+     "y": 12,
+     "w": 150,
+     "h": 150,
+     "fit": "cover",
+     "src": "station:square"
+    },
+    {
+     "type": "image",
+     "src": "station:logo",
+     "x": 176,
+     "y": 40,
+     "w": 132,
+     "h": 90,
+     "fit": "contain"
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 12,
+     "y": 192,
+     "size": 16,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "max_width": 296,
+     "min_size": 10
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 12,
+     "y": 216,
+     "size": 14,
+     "font": "poppins-regular.ttf",
+     "color": "#c9cbe6",
+     "max_width": 296,
+     "min_size": 10
+    }
+   ]
+  }
+ },
+ {
+  "id": "sl-modern",
+  "about": "a SwiftLink (MPBNL) design",
+  "layout": {
+   "name": "Modern (cover tile, rounded on-air band)",
+   "width": 320,
+   "height": 240,
+   "accent": "#4d7c4a",
+   "background": {
+    "type": "gradient",
+    "color": "#f3f7f4",
+    "color2": "#e2e9e3"
+   },
+   "layers": [
+    {
+     "type": "rect",
+     "x": -130,
+     "y": -50,
+     "w": 300,
+     "h": 300,
+     "radius": 150,
+     "color": "#d8e2d9"
+    },
+    {
+     "type": "rect",
+     "x": 210,
+     "y": -50,
+     "w": 240,
+     "h": 240,
+     "radius": 120,
+     "color": "#e8eee9d9"
+    },
+    {
+     "type": "rect",
+     "x": 235,
+     "y": 120,
+     "w": 140,
+     "h": 140,
+     "radius": 70,
+     "color": "#dbe4dc"
+    },
+    {
+     "type": "image",
+     "src": "station:logo-light",
+     "x": 262,
+     "y": 8,
+     "w": 50,
+     "h": 44,
+     "fit": "contain"
+    },
+    {
+     "type": "rect",
+     "x": 99,
+     "y": 8,
+     "w": 122,
+     "h": 122,
+     "radius": 20,
+     "color": "#00000008"
+    },
+    {
+     "type": "rect",
+     "x": 101,
+     "y": 9,
+     "w": 118,
+     "h": 118,
+     "radius": 18,
+     "color": "#0000000d"
+    },
+    {
+     "type": "rect",
+     "x": 103,
+     "y": 10,
+     "w": 114,
+     "h": 114,
+     "radius": 16,
+     "color": "#00000014"
+    },
+    {
+     "type": "art",
+     "x": 104,
+     "y": 8,
+     "w": 112,
+     "h": 112,
+     "fit": "cover",
+     "radius": 15,
+     "border": 1,
+     "border_color": "#ffffff99",
+     "src": "station:square"
+    },
+    {
+     "type": "text",
+     "text": "{Title}",
+     "x": 160,
+     "y": 146,
+     "size": 22,
+     "font": "poppins-bold.ttf",
+     "color": "#21352a",
+     "align": "center",
+     "max_width": 300,
+     "min_size": 13
+    },
+    {
+     "type": "text",
+     "text": "{Artist}",
+     "x": 160,
+     "y": 170,
+     "size": 15,
+     "font": "poppins-regular.ttf",
+     "color": "#3a4e40",
+     "align": "center",
+     "max_width": 300,
+     "min_size": 10
+    },
+    {
+     "type": "rect",
+     "x": 6,
+     "y": 188,
+     "w": 230,
+     "h": 70,
+     "radius": 20,
+     "color": "#4d7c4a"
+    },
+    {
+     "type": "rect",
+     "x": 6,
+     "y": 188,
+     "w": 230,
+     "h": 70,
+     "radius": 20,
+     "color": "#00000000",
+     "color2": "#00000033"
+    },
+    {
+     "type": "rect",
+     "x": -18,
+     "y": 160,
+     "w": 68,
+     "h": 68,
+     "radius": 34,
+     "color": "#ffffff14"
+    },
+    {
+     "type": "rect",
+     "x": 242,
+     "y": 188,
+     "w": 72,
+     "h": 70,
+     "radius": 20,
+     "color": "#4d7c4a"
+    },
+    {
+     "type": "rect",
+     "x": 242,
+     "y": 188,
+     "w": 72,
+     "h": 70,
+     "radius": 20,
+     "color": "#ffffff33",
+     "color2": "#ffffff14"
+    },
+    {
+     "type": "text",
+     "text": "ON AIR:",
+     "x": 18,
+     "y": 202,
+     "size": 10,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffffd9",
+     "max_width": 52,
+     "spacing": 0.6,
+     "show_if": "{programme}"
+    },
+    {
+     "type": "text",
+     "text": "{programme}",
+     "x": 65,
+     "y": 202,
+     "size": 10,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffffd9",
+     "uppercase": true,
+     "max_width": 164,
+     "min_size": 8,
+     "spacing": 0.6
+    },
+    {
+     "type": "text",
+     "text": "{station}",
+     "x": 18,
+     "y": 223,
+     "size": 18,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "max_width": 210,
+     "min_size": 11
+    },
+    {
+     "type": "text",
+     "text": "{time}",
+     "x": 278,
+     "y": 214,
+     "size": 18,
+     "font": "poppins-bold.ttf",
+     "color": "#ffffff",
+     "align": "center",
+     "max_width": 64
+    }
+   ]
+  }
+ }
+]

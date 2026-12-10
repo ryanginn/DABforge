@@ -588,6 +588,7 @@ dependencies = [
  "dabforge-config",
  "image",
  "jpeg-encoder",
+ "serde",
  "serde_json",
 ]
 

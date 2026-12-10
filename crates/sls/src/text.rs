@@ -10,7 +10,7 @@ use image::RgbImage;
 use crate::draw::Color;
 
 /// OFL fonts built in, used by name.
-pub(crate) const BUILTIN: [(&str, &[u8]); 10] = [
+pub(crate) const BUILTIN: [(&str, &[u8]); 15] = [
     ("montserrat-extrabold", include_bytes!("../fonts/Montserrat-ExtraBold.ttf")),
     ("montserrat-medium", include_bytes!("../fonts/Montserrat-Medium.ttf")),
     ("anton", include_bytes!("../fonts/Anton-Regular.ttf")),
@@ -21,6 +21,12 @@ pub(crate) const BUILTIN: [(&str, &[u8]); 10] = [
     ("poppins-medium", include_bytes!("../fonts/Poppins-Medium.ttf")),
     ("playfair-extrabold", include_bytes!("../fonts/PlayfairDisplay-ExtraBold.ttf")),
     ("playfair-medium", include_bytes!("../fonts/PlayfairDisplay-Medium.ttf")),
+    // the fonts of the SwiftLink layouts and of the DAB SLS Generator look (`layouts`)
+    ("poppins-regular", include_bytes!("../fonts/Poppins-Regular.ttf")),
+    ("oswald-semibold", include_bytes!("../fonts/Oswald-SemiBold.ttf")),
+    ("bebas-neue", include_bytes!("../fonts/BebasNeue-Regular.ttf")),
+    ("roboto-condensed", include_bytes!("../fonts/RobotoCondensed-Regular.ttf")),
+    ("roboto-condensed-semibold", include_bytes!("../fonts/RobotoCondensed-SemiBold.ttf")),
 ];
 
 /// Fonts that go together: (id, name, the font of the name, the font of the title).
@@ -83,6 +89,18 @@ impl Font {
 
     /// Draw with the left end of the baseline at (x, baseline).
     pub fn draw(&self, img: &mut RgbImage, size: f32, x: f32, baseline: f32, text: &str, color: Color) {
+        self.draw_alpha(img, size, x, baseline, text, color, 1.0);
+    }
+
+    /// Ascent and descent (below the baseline, positive) at `size` px/em.
+    pub fn metrics(&self, size: f32) -> (f32, f32) {
+        let sf = self.0.as_scaled(self.scale(size));
+        (sf.ascent(), -sf.descent())
+    }
+
+    /// The same with the colour laid on at `alpha` (0..1).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_alpha(&self, img: &mut RgbImage, size: f32, x: f32, baseline: f32, text: &str, color: Color, alpha: f32) {
         let scale = self.scale(size);
         let sf = self.0.as_scaled(scale);
         let mut pen = x;
@@ -101,7 +119,7 @@ impl Font {
                     if px < 0 || py < 0 || px >= w || py >= h || cov <= 0.0 {
                         return;
                     }
-                    let a = cov.min(1.0);
+                    let a = cov.min(1.0) * alpha;
                     let p = img.get_pixel_mut(px as u32, py as u32);
                     for i in 0..3 {
                         p.0[i] = (f32::from(p.0[i]) * (1.0 - a) + f32::from(color[i]) * a).round() as u8;

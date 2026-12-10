@@ -8,6 +8,7 @@ import { Detail } from '../layout'
 import { showImage } from '../Lightbox'
 import { COVERS } from './model'
 import { Upload } from './station'
+import { SwiftLinkRows, SwiftLinkSlidesToggle } from './swiftlink'
 import { ColorF, NumF, Row, Seg, SegF, TextF, Toggle, VarsRow } from './ui'
 
 interface Choices {
@@ -209,8 +210,16 @@ export function SlideRows({ p, station, name }: { p: Path; station: string; name
   const sls = getAt(cfg, p) ?? {}
   const [open, setOpen] = useState(false)
   const look = c?.looks.find((l) => l.id === lookOf(sls))
+  if (sls.swiftlink != null)
+    return (
+      <>
+        <SwiftLinkSlidesToggle p={p} />
+        <SwiftLinkRows p={p} module="dab_sls" />
+      </>
+    )
   return (
     <>
+      <SwiftLinkSlidesToggle p={p} />
       <div className="set-row wide">
         <div className="look-now">
           <SlideImg body={{ station, name, sls: clean(sls) }} className="look-now-img" zoom={`${name}: ${sls.template ? 'own design' : (look?.name ?? lookOf(sls))}`} />

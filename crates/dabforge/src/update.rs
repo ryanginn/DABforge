@@ -88,6 +88,11 @@ fn own_file() -> Result<std::path::PathBuf, String> {
         return Err("in a container: pull the new image and start the container again".into());
     }
     let dir = exe.parent().ok_or("no folder")?;
+    // built from the sources of a fork (install-source.sh): a release would replace it with
+    // another program
+    if dir.join("BUILT-FROM-SOURCE").exists() {
+        return Err("built from source: run install-source.sh again to update".into());
+    }
     let probe = dir.join(".dabforge-update-probe");
     match std::fs::write(&probe, b"") {
         Ok(()) => {

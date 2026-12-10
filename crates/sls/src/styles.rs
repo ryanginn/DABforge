@@ -16,6 +16,8 @@ pub struct Style {
     pub kind: String,
     /// where the colours of a look come from: "cover", "logo" or "own" (the accent)
     pub colours: String,
+    /// the station set where the colours come from (the layouts keep their own colours otherwise)
+    pub colours_asked: bool,
     /// the logo: "" (where the look has it), "top", "bottom" or "off"
     pub logo_at: String,
     pub next_label: String,
@@ -46,6 +48,7 @@ impl Default for Style {
         Self {
             kind: looks::LOOKS[0].0.into(),
             colours: "cover".into(),
+            colours_asked: false,
             logo_at: String::new(),
             next_label: "NEXT".into(),
             recent_label: "EARLIER".into(),
@@ -77,6 +80,7 @@ impl Style {
         Style {
             kind: looks::canonical(s.style.as_deref().unwrap_or("")).to_string(),
             colours: s.colours.clone().unwrap_or(d.colours),
+            colours_asked: s.colours.is_some(),
             logo_at: s.logo_at.clone().unwrap_or_default(),
             next_label: s.next_label.clone().unwrap_or(d.next_label),
             recent_label: s.recent_label.clone().unwrap_or(d.recent_label),
@@ -168,6 +172,10 @@ pub fn song_with(st: &Style, assets: &Assets, artist: &str, title: &str, cover: 
     if let Some(img) = crate::house::song(st, assets, artist, title, cover) {
         return img;
     }
+    // a look described as data (SwiftLink's layouts, the DAB SLS Generator)
+    if let Some(img) = crate::layouts::render(st, assets, artist, title, cover, extra) {
+        return img;
+    }
     looks::render(st, assets, artist, title, cover, extra).unwrap_or_else(|| {
         // a name that is no look: the first one
         looks::render(&Style { kind: looks::LOOKS[0].0.into(), ..st.clone() }, assets, artist, title, cover, extra).expect("the first look")
@@ -192,6 +200,9 @@ pub fn station(st: &Style, assets: &Assets, line: &str, extra: &Extra) -> RgbIma
     if let Some(img) = crate::house::station(st, assets, line) {
         return img;
     }
+    if crate::layouts::is_layout(&st.kind) {
+        return song_with(st, assets, "", line, None, extra);
+    }
     let kind = match looks::canonical(&st.kind) {
         // looks made around a cover have little to show without one
         "split" | "diagonal" | "caption" | "band" | "circle" | "triptych" | "lower" | "frame" | "polaroid" | "nownext" | "recent" => "logo",
@@ -212,5 +223,10 @@ pub fn all_looks() -> Vec<(String, String, String)> {
     #[cfg(feature = "house")]
     crate::house::LOOKS.iter().for_each(&mut add);
     looks::LOOKS.iter().for_each(&mut add);
+    for l in crate::layouts::looks() {
+        if !v.iter().any(|x| x.0 == l.0) {
+            v.push(l);
+        }
+    }
     v
 }
