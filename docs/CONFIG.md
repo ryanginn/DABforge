@@ -356,6 +356,31 @@ text = "facebook.com/radio.example"
 note = "write to us"
 ```
 
+### Slides ready when the song starts
+
+A slide reaches the radios only as fast as the PAD carries it: about 15 s at 16 kbps of PAD, 20
+to 25 s at 8 kbps, 40 s at 4 kbps. Radios show it once they have all of it, so the slide of a new
+song shows that long after the song started. A playout that knows which song comes next can say
+so, with the seconds until it starts there:
+
+```
+POST /api/nowplaying/<station>/next   {"artist": "...", "title": "...", "cover": "https://...", "in_s": 95}
+DELETE /api/nowplaying/<station>/next     # it does not come after all
+```
+
+The slide of that song is then drawn and sent ahead, all of it but a short last segment, so that it
+is on the radios a few seconds before the song. That last segment goes out when the song starts
+here (its title comes with the sound, or from the playout), and the slide shows at that moment.
+If another song starts, the slide sent ahead never shows (radios show no slide they did not get
+whole) and the slide of the song that came goes out as before. Pushed again with other seconds,
+the time moves; pushed with another song, that one takes its place. It works with any source of
+"now playing" (`icy`, `push`, `http`, `file`), and the same login as `push` may send it.
+
+The time from the start of a song at the playout to its start on air (the delay here, the way of
+the stream) is guessed from `delay_ms` at first and measured on every song that comes as said. The
+slide on air does not repeat while the next one goes ahead, so a radio tuned in during those
+seconds gets its first slide when the song starts.
+
 ## Loudness
 
 Stations with `loudness_auto = true` are brought to one loudness, slowly: one gain per station,

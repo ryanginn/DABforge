@@ -1134,7 +1134,8 @@ pub enum NowPlaying {
         next_title: Option<String>,
     },
     /// Pushed by the playout: POST /api/nowplaying/<source> with {"artist", "title", "cover",
-    /// "duration", "next": {"artist", "title"}}.
+    /// "duration", "next": {"artist", "title"}}. (With any kind, POST /api/nowplaying/<source>/next
+    /// with {"artist", "title", "cover", "in_s"} sends the slide of the next song ahead.)
     Push,
     /// The title the stream itself carries (ICY, or the comments of a FLAC stream), at the moment
     /// its audio is played (after the delay).

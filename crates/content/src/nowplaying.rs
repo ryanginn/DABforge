@@ -47,7 +47,25 @@ impl Item {
     pub fn is_empty(&self) -> bool {
         self.artist.is_empty() && self.title.is_empty()
     }
+
+    /// The same song whatever the case, the spaces and the punctuation: what a playout says comes
+    /// next against what its stream then names.
+    pub fn same_song(&self, other: &Item) -> bool {
+        let key = |i: &Item| format!("{}{}", i.artist, i.title).chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        !self.is_empty() && key(self) == key(other)
+    }
 }
+
+/// The song a playout says comes next, and when it starts there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Upcoming {
+    pub item: Item,
+    /// when it starts at the playout: when it was told, plus the seconds it had to go
+    pub at: Instant,
+}
+
+/// Shared slot of the song that comes next (web API); None when none is known or it was called off.
+pub type UpcomingSlot = Arc<Mutex<Option<Upcoming>>>;
 
 /// Value at a key path: "data.0.artist"; "a|b" gives b when a is missing or empty.
 pub fn json_path(v: &Value, path: &str) -> Option<String> {
@@ -171,6 +189,14 @@ mod tests {
         let j = Item::from_line("Radio Jingle");
         assert!(!j.is_song());
         assert_eq!(j.title, "Radio Jingle");
+    }
+
+    #[test]
+    fn the_same_song_whatever_its_spelling() {
+        let a = Item::from_line("Artist & Co - Song (Remix)");
+        assert!(a.same_song(&Item { artist: "ARTIST and CO".replace("and", "&"), title: "song remix".into(), ..Default::default() }));
+        assert!(!a.same_song(&Item::from_line("Artist & Co - Other Song")));
+        assert!(!Item::default().same_song(&Item::default()));
     }
 
     #[test]

@@ -285,7 +285,8 @@ pub async fn guard(State(app): State<Arc<App>>, mut req: Request<Body>, next: Ne
 }
 
 fn source_ok(who: &Who, path: &str) -> bool {
-    let src = path.trim_start_matches("/api/nowplaying/");
+    // /api/nowplaying/<source> and /api/nowplaying/<source>/next
+    let src = path.trim_start_matches("/api/nowplaying/").split('/').next().unwrap_or_default();
     who.sources.is_empty() || who.sources.iter().any(|s| s == src)
 }
 

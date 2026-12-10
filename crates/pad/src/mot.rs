@@ -91,6 +91,19 @@ fn msc_data_group(dg_type: u8, cindex: u8, segment: u16, last: bool, tid: u16, s
     DataGroup::with_crc(b, APPTYPE_START, APPTYPE_CONT)
 }
 
+/// Bytes the last body segment of a held slide has at least.
+const SHORT_TAIL: usize = 32;
+
+/// Size of the body segments of a slide whose last one is short (`SHORT_TAIL` to `SHORT_TAIL` plus
+/// the number of segments bytes); the others are all of one size, at most `MAX_SEGMENT`.
+fn short_tail_segment(len: usize) -> usize {
+    if len <= 2 * SHORT_TAIL {
+        return len;
+    }
+    let full = (len - SHORT_TAIL).div_ceil(MAX_SEGMENT);
+    (len - SHORT_TAIL) / full
+}
+
 #[derive(Default)]
 pub struct MotEncoder {
     cindex_header: u8,
@@ -101,6 +114,19 @@ impl MotEncoder {
     /// Data groups (each after its length indicator) carrying one slide: the MOT header, then the body
     /// in segments. `png` false: JPEG.
     pub fn slide(&mut self, body: &[u8], tid: u16, name: &str, png: bool, params: &SlideParams) -> Vec<DataGroup> {
+        self.slide_in(body, tid, name, png, params, MAX_SEGMENT)
+    }
+
+    /// A slide to send ahead of its time: the data groups of all but its last body segment, and
+    /// those of the last one (its length indicator and itself), which is short so that it goes
+    /// out in a few frames once the slide may show. Receivers show a slide only when it is whole.
+    pub fn slide_held(&mut self, body: &[u8], tid: u16, name: &str, png: bool, params: &SlideParams) -> (Vec<DataGroup>, Vec<DataGroup>) {
+        let mut all = self.slide_in(body, tid, name, png, params, short_tail_segment(body.len()));
+        let tail = all.split_off(all.len() - 2);
+        (all, tail)
+    }
+
+    fn slide_in(&mut self, body: &[u8], tid: u16, name: &str, png: bool, params: &SlideParams, segment: usize) -> Vec<DataGroup> {
         let mut h = Header::new(body.len(), 2, if png { 3 } else { 1 });
         h.param(0x05, &[0, 0, 0, 0]); // TriggerTime: now
         let mut cn = vec![0u8]; // charset complete EBU Latin
@@ -127,12 +153,31 @@ impl MotEncoder {
         let header = msc_data_group(3, self.cindex_header, 0, true, tid, &h.data);
         self.cindex_header = (self.cindex_header + 1) % 16;
         add(header, &mut out);
-        let segments: Vec<&[u8]> = body.chunks(MAX_SEGMENT).collect();
+        let segments: Vec<&[u8]> = body.chunks(segment.max(1)).collect();
         for (i, seg) in segments.iter().enumerate() {
             let dg = msc_data_group(4, self.cindex_body, i as u16, i + 1 == segments.len(), tid, seg);
             self.cindex_body = (self.cindex_body + 1) % 16;
             add(dg, &mut out);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tail_tests {
+    use super::*;
+
+    #[test]
+    fn the_last_segment_of_a_held_slide_is_short() {
+        for len in [1usize, 40, 64, 65, 1000, 1013, 1046, 5000, 17000, 30000, 51200] {
+            let s = short_tail_segment(len);
+            assert!((1..=MAX_SEGMENT).contains(&s), "{len}: segment {s}");
+            let last = len - (len - 1) / s * s;
+            if len > 2 * SHORT_TAIL {
+                assert!(last >= SHORT_TAIL && last < SHORT_TAIL + len.div_ceil(s), "{len}: last {last}");
+            } else {
+                assert_eq!(last, len);
+            }
+        }
     }
 }

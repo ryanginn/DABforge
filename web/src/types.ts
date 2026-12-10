@@ -93,6 +93,15 @@ export interface OutputView {
   textError?: string | null
   /** the texts read from the texts file now */
   fileTexts?: string[]
+  /** the song the playout says comes next, and how far its slide is */
+  nextArtist?: string
+  nextTitle?: string
+  /** "waiting" (to be sent), "sending", "ready" (it shows when the song starts), or "" */
+  nextSlide?: string
+  /** seconds from the start of a song at the playout to its start on air (measured) */
+  airAfterS?: number | null
+  /** the last slide sent ahead was whole so many seconds before its song (negative: after) */
+  aheadS?: number | null
 }
 
 export interface SubView {

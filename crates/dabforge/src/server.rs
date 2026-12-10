@@ -908,6 +908,15 @@ struct OutputView {
     text_error: Option<String>,
     /// the texts read from the texts file now
     file_texts: Vec<String>,
+    /// the song the playout says comes next, and how far its slide is: "waiting", "sending",
+    /// "ready" (it shows when the song starts)
+    next_artist: String,
+    next_title: String,
+    next_slide: String,
+    /// seconds from the start of a song at the playout to its start on air (measured)
+    air_after_s: Option<f32>,
+    /// the last slide sent ahead was whole so many seconds before its song (negative: after)
+    ahead_s: Option<f32>,
 }
 
 async fn outputs(State(app): State<Arc<App>>) -> Json<Vec<OutputView>> {
@@ -930,6 +939,11 @@ async fn outputs(State(app): State<Arc<App>>) -> Json<Vec<OutputView>> {
                     cover_found: st.cover_found,
                     text_error: st.error.clone(),
                     file_texts: st.file_texts.clone(),
+                    next_artist: st.next_slide.as_ref().map(|(i, _)| i.artist.clone()).unwrap_or_default(),
+                    next_title: st.next_slide.as_ref().map(|(i, _)| i.title.clone()).unwrap_or_default(),
+                    next_slide: st.next_slide.as_ref().map(|(_, s)| s.to_string()).unwrap_or_default(),
+                    air_after_s: st.air_after_s,
+                    ahead_s: st.ahead_s,
                 }
             })
             .collect(),
@@ -1009,6 +1023,51 @@ async fn push_now_playing(State(app): State<Arc<App>>, Path(source): Path<String
         StatusCode::NO_CONTENT
     } else {
         StatusCode::NOT_FOUND
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct PushUpcoming {
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    cover: Option<String>,
+    /// seconds until it starts at the playout
+    in_s: f32,
+}
+
+/// The song that comes next, pushed by a playout with the seconds until it starts there: its slide
+/// is sent ahead, so that it shows on radios when the song starts. Pushed again when that changes.
+async fn push_upcoming(State(app): State<Arc<App>>, Path(source): Path<String>, Json(p): Json<PushUpcoming>) -> Response {
+    if !p.in_s.is_finite() || !(-60.0..=3600.0).contains(&p.in_s) {
+        return (StatusCode::BAD_REQUEST, "in_s: seconds until it starts, -60 to 3600").into_response();
+    }
+    let now = std::time::Instant::now();
+    let at = if p.in_s >= 0.0 { now + std::time::Duration::from_secs_f32(p.in_s) } else { now.checked_sub(std::time::Duration::from_secs_f32(-p.in_s)).unwrap_or(now) };
+    let item = dabforge_content::Item { artist: p.artist.trim().to_string(), title: p.title.trim().to_string(), cover_url: p.cover.clone(), ..Default::default() };
+    let up = dabforge_content::Upcoming { item, at };
+    set_upcoming(&app, &source, Some(up))
+}
+
+/// The song said to come next does not come: what went ahead of its slide is dropped, the slide on
+/// air goes on.
+async fn call_off_upcoming(State(app): State<Arc<App>>, Path(source): Path<String>) -> Response {
+    set_upcoming(&app, &source, None)
+}
+
+fn set_upcoming(app: &App, source: &str, up: Option<dabforge_content::Upcoming>) -> Response {
+    let run = app.run();
+    let mut found = false;
+    for o in run.outputs.iter().filter(|o| o.source == source) {
+        *o.upcoming.lock() = up.clone();
+        found = true;
+    }
+    if found {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
     }
 }
 
@@ -1221,6 +1280,7 @@ pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
         .route("/api/output/{source}/{output}/history", get(output_history))
         .route("/api/output/{source}/{output}/history/{i}", get(history_slide))
         .route("/api/nowplaying/{source}", axum::routing::post(push_now_playing))
+        .route("/api/nowplaying/{source}/next", axum::routing::post(push_upcoming).delete(call_off_upcoming))
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/config/check", axum::routing::post(check_config))
         .route("/api/config/toml", get(get_config_toml).put(put_config_toml))

@@ -101,6 +101,16 @@ export function TitlesCard({ p, st, d }: { p: Path; st: J; d: Data }) {
           </code>
         </Row>
       )}
+      <Detail>
+        <Row
+          label="Slides ready when the song starts"
+          hint="A slide takes 15 to 40 s to reach the radios. When the playout says which song comes next and in how many seconds, its slide goes ahead and shows as the song starts; with another song it never shows."
+        >
+          <code className="code-line">
+            POST /api/nowplaying/{st.id}/next {'{"artist": "…", "title": "…", "in_s": 95}'}
+          </code>
+        </Row>
+      </Detail>
       {kind === 'file' && (
         <Row label="File" hint="read again when it changes">
           <TextF p={[...p, 'path']} ph="/data/nowplaying.txt" />

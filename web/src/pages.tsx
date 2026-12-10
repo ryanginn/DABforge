@@ -393,6 +393,24 @@ function PadCard({ o }: { o: OutputView }) {
             </span>
             {o.coverFound && <span className="tag">cover found</span>}
           </div>
+          {o.nextSlide && (
+            <div className="hint" style={{ marginTop: 8 }}>
+              Next: {o.nextArtist} - {o.nextTitle}.{' '}
+              {o.nextSlide === 'ready'
+                ? 'Its slide is on the radios but for its end, it shows when the song starts.'
+                : o.nextSlide === 'sending'
+                  ? 'Its slide is on its way, to show when the song starts.'
+                  : 'Its slide goes ahead in time to show when the song starts.'}
+            </div>
+          )}
+          {o.aheadS != null && (
+            <div className="hint">
+              {o.aheadS >= 0
+                ? `The last slide sent ahead was ready ${o.aheadS.toFixed(1)} s before its song and showed when it started.`
+                : `The last slide sent ahead was ${(-o.aheadS).toFixed(1)} s late: the song started earlier than the playout said.`}
+              {o.airAfterS != null && ` Songs start on air ${o.airAfterS.toFixed(1)} s after the playout.`}
+            </div>
+          )}
         </div>
       </div>
       {h && h.slides.length > 0 && (

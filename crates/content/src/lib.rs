@@ -19,7 +19,7 @@ use dabforge_pad::{Label, PadEncoder, Slide, SlideParams};
 use dabforge_sls::{Assets, Style};
 use parking_lot::Mutex;
 
-pub use nowplaying::{Item, PushSlot, Source};
+pub use nowplaying::{Item, PushSlot, Source, Upcoming, UpcomingSlot};
 
 /// What the output sends now (for the web UI).
 #[derive(Debug, Clone, Default)]
@@ -41,6 +41,30 @@ pub struct Status {
     pub label_history: std::collections::VecDeque<(u64, String)>,
     /// slides sent (unix seconds, kind, JPEG), newest last, at most 30
     pub slide_history: std::collections::VecDeque<(u64, String, Arc<Vec<u8>>)>,
+    /// the song the playout says comes next, and how far its slide is: "waiting" (to be sent),
+    /// "sending", "ready" (all of it but its end went out: it shows when the song starts)
+    pub next_slide: Option<(Item, &'static str)>,
+    /// seconds from the start of a song at the playout to its start on air (measured)
+    pub air_after_s: Option<f32>,
+    /// the last slide sent ahead was whole so many seconds before its song started (negative: after)
+    pub ahead_s: Option<f32>,
+}
+
+/// A slide sent ahead of its song is whole about so many seconds before the song starts.
+const AHEAD_MARGIN_S: f32 = 4.0;
+/// A song the playout said comes next and that did not start so long after its time is given up.
+const NEXT_GIVE_UP: Duration = Duration::from_secs(30);
+
+/// The slide of the song that comes next.
+struct NextSlide {
+    item: Item,
+    /// when it starts at the playout
+    at: Instant,
+    jpeg: Option<Vec<u8>>,
+    /// it went to the PAD encoder, held back for its end
+    held: bool,
+    /// all of it but its end went out
+    ready_at: Option<Instant>,
 }
 
 fn unix_now() -> u64 {
@@ -129,6 +153,16 @@ pub struct Programme {
     was_silent: bool,
     /// the slide of the silence is the one that goes out
     silence_shown: bool,
+    /// the song the playout says comes next (pushed): its slide goes ahead, so that it shows
+    /// when the song starts
+    upcoming: Option<UpcomingSlot>,
+    /// what was in it the last time (a change is acted on)
+    upcoming_seen: Option<Upcoming>,
+    next: Option<NextSlide>,
+    /// seconds from the start of a song at the playout to its start on air here: measured on the
+    /// songs before, else guessed from the delay of the sound
+    air_after_s: f32,
+    air_after_measured: bool,
 }
 
 /// Fetch the station's text every `every`; the last good text stays on a failure. Ends with the
@@ -252,7 +286,21 @@ impl Programme {
             silent_s: Arc::default(),
             was_silent: false,
             silence_shown: false,
+            upcoming: None,
+            upcoming_seen: None,
+            next: None,
+            air_after_s: 0.0,
+            air_after_measured: false,
         }
+    }
+
+    /// Where the playout says which song comes next and when: its slide is sent ahead so that it
+    /// shows when the song starts. `air_after_s`: a first guess of the seconds from the start of a
+    /// song at the playout to its start on air (the delay of the sound and the way of the stream);
+    /// it is measured on every song that came as said.
+    pub fn upcoming(&mut self, slot: UpcomingSlot, air_after_s: f32) {
+        self.upcoming = Some(slot);
+        self.air_after_s = air_after_s.max(0.0);
     }
 
     /// What `{channel}` and the other variables stand for in texts that come while the station
@@ -400,18 +448,28 @@ impl Programme {
     }
 
     fn render_song(&mut self, item: &Item) -> Option<Vec<u8>> {
-        let sls = self.sls.as_ref()?;
+        self.sls.as_ref()?;
+        let cover = self.take_cover(item);
+        self.draw_song(item, cover.as_ref(), self.recent.iter().cloned().collect())
+    }
+
+    /// The cover of the song that starts now, in the status; the one before joins the covers
+    /// shown as "before".
+    fn take_cover(&mut self, item: &Item) -> Option<image::RgbImage> {
         let cover = if item.is_song() { self.covers.get(&item.artist, &item.title, item.cover_url.as_deref()) } else { None };
-        {
-            let mut st = self.status.lock();
-            // the cover that leaves joins the ones shown as "before"
-            if let Some(old) = st.cover.as_ref().filter(|old| cover.as_ref() != Some(old.as_ref())) {
-                self.recent.push_front(old.as_ref().clone());
-                self.recent.truncate(3);
-            }
-            st.cover_found = cover.is_some();
-            st.cover = cover.clone().map(Arc::new);
+        let mut st = self.status.lock();
+        if let Some(old) = st.cover.as_ref().filter(|old| cover.as_ref() != Some(old.as_ref())) {
+            self.recent.push_front(old.as_ref().clone());
+            self.recent.truncate(3);
         }
+        st.cover_found = cover.is_some();
+        st.cover = cover.clone().map(Arc::new);
+        cover
+    }
+
+    /// The slide of a song, with these covers as the ones before it.
+    fn draw_song(&self, item: &Item, cover: Option<&image::RgbImage>, recent: Vec<image::RgbImage>) -> Option<Vec<u8>> {
+        let sls = self.sls.as_ref()?;
         let img = match &sls.template {
             Some(t) => {
                 let d = dabforge_sls::template::Data {
@@ -421,11 +479,165 @@ impl Programme {
                     station: self.dls.station_text.as_deref().unwrap_or(""),
                     lines: &sls.notice_lines,
                 };
-                dabforge_sls::template::render(t, &self.assets, &d, cover.as_ref())
+                dabforge_sls::template::render(t, &self.assets, &d, cover)
             }
-            None => dabforge_sls::song_with(&self.style, &self.assets, &item.artist, &item.title, cover.as_ref(), &self.extra(Some(item))),
+            None => dabforge_sls::song_with(&self.style, &self.assets, &item.artist, &item.title, cover, &dabforge_sls::Extra { recent, ..self.extra(Some(item)) }),
         };
         Some(self.jpeg(&img))
+    }
+
+    /// The slide of the song that comes next, drawn before it starts: the cover playing now will
+    /// be one of those before it.
+    fn draw_ahead(&mut self, item: &Item) -> Option<Vec<u8>> {
+        self.sls.as_ref()?;
+        let cover = if item.is_song() { self.covers.get(&item.artist, &item.title, item.cover_url.as_deref()) } else { None };
+        let mut recent = self.recent.clone();
+        if let Some(old) = self.status.lock().cover.clone().filter(|old| cover.as_ref() != Some(old.as_ref())) {
+            recent.push_front(old.as_ref().clone());
+            recent.truncate(3);
+        }
+        self.draw_song(item, cover.as_ref(), recent.into_iter().collect())
+    }
+
+    /// Bytes a second slides go out at: as measured, else what the PAD gives less the labels.
+    fn slide_rate(&self) -> f32 {
+        let pad = self.pad.lock();
+        pad.slide_rate().filter(|r| *r > 1.0).unwrap_or_else(|| pad.pad_len().saturating_sub(4).max(1) as f32 * self.pad_frames * 0.75)
+    }
+
+    /// A slide is held back now for the song that comes next.
+    fn holding(&self) -> bool {
+        self.next.as_ref().is_some_and(|n| n.held)
+    }
+
+    /// The song that was to come next is not coming: what went of its slide is dropped.
+    fn drop_next(&mut self) {
+        if self.next.take().is_some_and(|n| n.held) {
+            self.pad.lock().abandon_held();
+        }
+    }
+
+    /// The song said to come next starts now: its slide shows (its end goes out when it was sent
+    /// ahead), and how late after the playout it came is learned.
+    fn next_starts(&mut self, now: Instant, item: &Item, n: NextSlide) {
+        let after = if now >= n.at { now.duration_since(n.at).as_secs_f32() } else { -n.at.duration_since(now).as_secs_f32() };
+        if (-5.0..=120.0).contains(&after) {
+            self.air_after_s = if self.air_after_measured { 0.5 * self.air_after_s + 0.5 * after.max(0.0) } else { after.max(0.0) };
+            self.air_after_measured = true;
+            self.status.lock().air_after_s = Some(self.air_after_s);
+        }
+        let cover = self.take_cover(item);
+        let jpeg = match n.jpeg {
+            Some(j) => Some(j),
+            None => self.draw_song(item, cover.as_ref(), self.recent.iter().cloned().collect()),
+        };
+        let Some(jpeg) = jpeg else { return };
+        let released = n.held && self.pad.lock().release_held();
+        if released {
+            let ahead = match n.ready_at {
+                Some(t) => now.duration_since(t).as_secs_f32(),
+                None => {
+                    // what is left of it to go
+                    let left = self.pad.lock().queued_bytes() as f32;
+                    -(left / self.slide_rate())
+                }
+            };
+            self.status.lock().ahead_s = Some(ahead);
+            self.note_slide(Some(jpeg.clone()), "song");
+        } else {
+            self.set_slide(Some(jpeg.clone()), "song");
+        }
+        self.song_slide = Some(jpeg);
+    }
+
+    /// The song that comes next: what the playout says of it, and its slide on its way so that it
+    /// is whole when the song starts (then only its end is left to go).
+    fn upcoming_tick(&mut self, now: Instant) {
+        let Some(slot) = &self.upcoming else { return };
+        let up = slot.lock().clone();
+        if up != self.upcoming_seen {
+            self.upcoming_seen = up.clone();
+            match up {
+                None => self.drop_next(),
+                Some(u) => {
+                    let item = self.filtered(u.item);
+                    let playing = self.item.as_ref().is_some_and(|i| i.same_song(&item));
+                    // a jingle or the song playing now (a playout telling it again) changes nothing
+                    if item.is_song() && !playing {
+                        match self.next.as_mut() {
+                            Some(n) if n.item.same_song(&item) => {
+                                // its time moved: what went ahead waits for it, unless far longer
+                                let later = u.at.saturating_duration_since(n.at);
+                                n.at = u.at;
+                                if n.held && later > NEXT_GIVE_UP {
+                                    n.held = false;
+                                    n.ready_at = None;
+                                    self.pad.lock().abandon_held();
+                                }
+                            }
+                            _ => {
+                                self.drop_next();
+                                self.next = Some(NextSlide { item, at: u.at, jpeg: None, held: false, ready_at: None });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(n) = self.next.as_ref() {
+            let air = n.at + Duration::from_secs_f32(self.air_after_s.max(0.0));
+            if now > air + NEXT_GIVE_UP {
+                self.drop_next();
+            } else if !n.held && !self.silence_shown && self.sls.is_some() {
+                // sent so long before the song that it is whole a little before it starts: drawn
+                // when one of the largest size would have to go, sent when one of its own size has to
+                let rate = self.slide_rate();
+                let lead = |bytes: usize| Duration::from_secs_f32(bytes as f32 / rate * 1.2 + AHEAD_MARGIN_S);
+                if n.jpeg.is_none() {
+                    let aim = dabforge_sls::slide_jpeg(self.pad.lock().pad_len(), self.pad_frames).bytes;
+                    let largest = aim.min(self.sls.as_ref().and_then(|s| s.max_bytes).unwrap_or(50_000));
+                    if now + lead(largest) >= air {
+                        let item = n.item.clone();
+                        let jpeg = self.draw_ahead(&item);
+                        if let Some(n) = self.next.as_mut() {
+                            n.jpeg = jpeg;
+                        }
+                    }
+                }
+                if let Some(n) = self.next.as_mut() {
+                    if let Some(slide) = n.jpeg.as_ref().filter(|j| now + lead(j.len()) >= air).and_then(|j| Slide::new(j.clone(), SlideParams::default())) {
+                        self.pad.lock().hold_slide(slide, now);
+                        n.held = true;
+                        // a notice on show gives way to the song
+                        self.notice_until = None;
+                    }
+                }
+            }
+        }
+        if let Some(n) = self.next.as_mut().filter(|n| n.held && n.ready_at.is_none()) {
+            if self.pad.lock().held() == Some(true) {
+                n.ready_at = Some(now);
+            }
+        }
+        let state = |n: &NextSlide| match (n.held, n.ready_at) {
+            (false, _) => "waiting",
+            (true, None) => "sending",
+            (true, Some(_)) => "ready",
+        };
+        self.status.lock().next_slide = self.next.as_ref().map(|n| (n.item.clone(), state(n)));
+    }
+
+    /// The song as shown: through the filters of the radio text.
+    fn filtered(&self, mut item: Item) -> Item {
+        if !self.dls.filters.is_empty() {
+            item.artist = filter_text(&item.artist, &self.dls.filters);
+            item.title = filter_text(&item.title, &self.dls.filters);
+            // "A; B" as streams name several artists: "A & B"
+            if self.dls.filters.iter().any(|f| f == "join_artists") {
+                item.artist = item.artist.split(';').map(str::trim).filter(|a| !a.is_empty()).collect::<Vec<_>>().join(" & ");
+            }
+        }
+        item
     }
 
     pub fn assets(&self) -> &Assets {
@@ -440,6 +652,11 @@ impl Programme {
         }
         let slide = jpeg.as_ref().and_then(|j| Slide::new(j.clone(), SlideParams::default()));
         self.pad.lock().set_slide(slide);
+        self.note_slide(jpeg, kind);
+    }
+
+    /// The slide that goes out now, in the status and its history.
+    fn note_slide(&self, jpeg: Option<Vec<u8>>, kind: &str) {
         let mut st = self.status.lock();
         st.slide_kind = if jpeg.is_some() { kind.to_string() } else { String::new() };
         st.slide = jpeg.map(Arc::new);
@@ -504,6 +721,11 @@ impl Programme {
         // the slide of the silence, instead of the song and the notices while it lasts
         let quiet = self.silence_slide_due();
         if quiet && !self.silence_shown {
+            // what went ahead for the next song is dropped with the slide on air
+            if let Some(n) = self.next.as_mut() {
+                n.held = false;
+                n.ready_at = None;
+            }
             let slide = self.sls.as_ref().and_then(|s| s.silence()).map(|(title, text)| self.jpeg(&dabforge_sls::silence(&self.style, &self.assets, title, text)));
             self.set_slide(slide, "silence");
             self.silence_shown = true;
@@ -526,15 +748,8 @@ impl Programme {
                 new_item = Some(Item::from_text(t));
             }
         }
-        if let Some(mut item) = new_item {
-            if !self.dls.filters.is_empty() {
-                item.artist = filter_text(&item.artist, &self.dls.filters);
-                item.title = filter_text(&item.title, &self.dls.filters);
-                // "A; B" as streams name several artists: "A & B"
-                if self.dls.filters.iter().any(|f| f == "join_artists") {
-                    item.artist = item.artist.split(';').map(str::trim).filter(|a| !a.is_empty()).collect::<Vec<_>>().join(" & ");
-                }
-            }
+        if let Some(item) = new_item {
+            let item = self.filtered(item);
             let needs_artist = true;
             let changes_slide = item.is_song() || !needs_artist || first;
             if self.item.as_ref() != Some(&item) {
@@ -551,9 +766,19 @@ impl Programme {
                 self.show_label(l);
             }
             if changes_slide {
-                self.song_slide = self.render_song(&item);
-                if self.song_slide.is_some() {
-                    self.set_slide(self.song_slide.clone(), "song");
+                match self.next.take() {
+                    // its slide went ahead (or was drawn): it shows now
+                    Some(n) if n.item.same_song(&item) => self.next_starts(now, &item, n),
+                    other => {
+                        // another song than the one said to come next: its slide never shows
+                        if other.is_some_and(|n| n.held) {
+                            self.pad.lock().abandon_held();
+                        }
+                        self.song_slide = self.render_song(&item);
+                        if self.song_slide.is_some() {
+                            self.set_slide(self.song_slide.clone(), "song");
+                        }
+                    }
                 }
                 // a notice never cuts into the start of a song
                 self.notice_until = None;
@@ -561,8 +786,10 @@ impl Programme {
                 self.notice_next = now + Duration::from_secs(u64::from(every));
             }
         }
-        // end of the item after its duration
-        if let Some(d) = self.item.as_ref().and_then(|i| i.duration_s) {
+        self.upcoming_tick(now);
+        // end of the item after its duration (while the next song's slide waits for it, the slide
+        // stays)
+        if let Some(d) = self.item.as_ref().and_then(|i| i.duration_s).filter(|_| !self.holding()) {
             if now.duration_since(self.item_since) > Duration::from_secs(u64::from(d) + 5) {
                 self.item = None;
                 self.status.lock().item = None;
@@ -592,7 +819,7 @@ impl Programme {
             let minute = local_clock().0;
             if self.clock_minute.as_deref() != Some(minute.as_str()) {
                 let had = self.clock_minute.replace(minute).is_some();
-                if had && self.notice_until.is_none() {
+                if had && self.notice_until.is_none() && !self.holding() {
                     self.song_slide = match self.item.clone() {
                         Some(item) if !item.is_empty() => self.render_song(&item),
                         _ => Some(self.station_slide()),
@@ -615,7 +842,7 @@ impl Programme {
                     let kind = if self.item.as_ref().is_some_and(|i| i.is_song()) { "song" } else { "station" };
                     self.set_slide(self.song_slide.clone(), kind);
                 }
-                None if now >= self.notice_next => match self.notice() {
+                None if now >= self.notice_next && !self.holding() => match self.notice() {
                     Some((n, own_hold)) => {
                         self.notice_until = Some(now + own_hold.map(|s| Duration::from_secs(u64::from(s.max(1)))).unwrap_or(hold));
                         self.set_slide(Some(n), "notice");
@@ -772,5 +999,146 @@ mod dls_tests {
             std::thread::sleep(Duration::from_millis(100));
         }
         assert_eq!(p.status.lock().label, "Radio One: Artist - Title / live");
+    }
+}
+
+#[cfg(test)]
+mod ahead_tests {
+    use super::*;
+
+    /// A station whose slides name the song, its playout saying which song comes next.
+    struct Air {
+        p: Programme,
+        pad: Arc<Mutex<PadEncoder>>,
+        now_slot: PushSlot,
+        next_slot: UpcomingSlot,
+        t: Instant,
+    }
+
+    impl Air {
+        fn new() -> Self {
+            let template: dabforge_config::SlideTemplate = serde_json::from_value(serde_json::json!({"layer": [
+                {"kind": "fill", "color": "#204060"},
+                {"kind": "text", "field": "main", "size": 30, "color": "#ffffff", "x": 10, "y": 120, "w": 300}
+            ]}))
+            .unwrap();
+            let sls = Sls { template: Some(template), covers: Some("off".into()), ..Default::default() };
+            let pad = Arc::new(Mutex::new(PadEncoder::new(40).unwrap()));
+            let now_slot = PushSlot::default();
+            let source = Source::new(&dabforge_config::NowPlaying::Push, now_slot.clone());
+            let mut p = Programme::new(None, Some(sls), Some(source), pad.clone());
+            p.pad_frames_per_second(25.0);
+            let next_slot = UpcomingSlot::default();
+            p.upcoming(next_slot.clone(), 2.0);
+            let t = Instant::now();
+            p.notice_next = t + Duration::from_secs(3600);
+            Air { p, pad, now_slot, next_slot, t }
+        }
+
+        /// So many seconds of air: the programme ticks and the PAD goes out frame by frame.
+        fn run(&mut self, s: f32) {
+            let frames = (s * 25.0) as usize;
+            for i in 0..frames {
+                if i % 5 == 0 {
+                    self.p.tick(self.t);
+                }
+                self.pad.lock().next_pad(self.t);
+                self.t += Duration::from_millis(40);
+            }
+        }
+
+        fn now(&mut self, line: &str) {
+            *self.now_slot.lock() = Some(Item::from_line(line));
+        }
+
+        fn next(&mut self, line: &str, in_s: u64) {
+            *self.next_slot.lock() = Some(Upcoming { item: Item::from_line(line), at: self.t + Duration::from_secs(in_s) });
+        }
+
+        fn state(&self) -> Option<&'static str> {
+            self.p.status.lock().next_slide.as_ref().map(|(_, s)| *s)
+        }
+
+        fn slide(&self) -> Arc<Vec<u8>> {
+            self.p.status.lock().slide.clone().unwrap()
+        }
+    }
+
+    #[test]
+    fn the_next_songs_slide_goes_ahead_and_shows_when_it_starts() {
+        let mut a = Air::new();
+        a.now("Artist One - Song One");
+        a.run(2.0);
+        let one = a.slide();
+        // at 2 s: the song after this one starts at the playout at 122 s, on air at about 124 s
+        a.next("Artist Two - Song Two", 120);
+        a.run(10.0);
+        // not before it has to: two minutes ahead nothing goes yet
+        assert_eq!(a.state(), Some("waiting"));
+        a.run(110.5);
+        assert_eq!(a.state(), Some("ready"), "whole but for its end before the song");
+        assert_eq!(a.slide(), one, "the slide on air stays until the song starts");
+        a.run(1.5);
+        a.now("artist two - song two");
+        a.run(1.0);
+        assert_eq!(a.state(), None);
+        assert_eq!(a.p.status.lock().slide_kind, "song");
+        assert_ne!(a.slide(), one);
+        assert_eq!(a.pad.lock().held(), None);
+        let ahead = a.p.status.lock().ahead_s.unwrap();
+        assert!(ahead > 0.0 && ahead < 20.0, "whole {ahead} s before");
+        let after = a.p.status.lock().air_after_s.unwrap();
+        assert!((1.5..3.0).contains(&after), "measured {after} s after the playout");
+    }
+
+    #[test]
+    fn another_song_than_said_drops_the_slide_sent_ahead() {
+        let mut a = Air::new();
+        a.now("Artist One - Song One");
+        a.run(2.0);
+        a.next("Artist Two - Song Two", 40);
+        a.run(40.0);
+        assert!(matches!(a.state(), Some("sending" | "ready")));
+        let ahead = a.p.next.as_ref().and_then(|n| n.jpeg.clone()).unwrap();
+        a.now("Artist Three - Song Three");
+        a.run(1.0);
+        assert_eq!(a.state(), None);
+        assert_eq!(a.pad.lock().held(), None);
+        assert_eq!(a.p.status.lock().ahead_s, None);
+        assert_ne!(*a.slide(), ahead, "the slide of the song that came");
+    }
+
+    #[test]
+    fn a_next_song_called_off_gives_the_slide_on_air_back() {
+        let mut a = Air::new();
+        a.now("Artist One - Song One");
+        a.run(2.0);
+        let one = a.slide();
+        a.next("Artist Two - Song Two", 20);
+        for _ in 0..100 {
+            a.run(0.2);
+            if a.pad.lock().held().is_some() {
+                break;
+            }
+        }
+        assert!(a.pad.lock().held().is_some(), "sent ahead");
+        *a.next_slot.lock() = None;
+        a.run(1.0);
+        assert_eq!(a.state(), None);
+        assert_eq!(a.pad.lock().held(), None);
+        assert_eq!(a.slide(), one);
+    }
+
+    #[test]
+    fn a_next_song_that_never_comes_is_given_up() {
+        let mut a = Air::new();
+        a.now("Artist One - Song One");
+        a.run(2.0);
+        a.next("Artist Two - Song Two", 10);
+        a.run(20.0);
+        assert!(a.state().is_some());
+        a.run(30.0);
+        assert_eq!(a.state(), None);
+        assert_eq!(a.pad.lock().held(), None);
     }
 }

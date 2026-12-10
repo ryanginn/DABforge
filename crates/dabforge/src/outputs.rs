@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dabforge_config::Config;
-use dabforge_content::{Programme, PushSlot, Source, Status};
+use dabforge_content::{Programme, PushSlot, Source, Status, UpcomingSlot};
 use dabforge_pad::PadEncoder;
 use parking_lot::Mutex;
 
@@ -17,6 +17,8 @@ pub struct OutputRt {
     pub pad_socket: Option<String>,
     pub status: Arc<Mutex<Status>>,
     pub push: PushSlot,
+    /// the song the playout says comes next (its slide goes ahead)
+    pub upcoming: UpcomingSlot,
     pub pad: Arc<Mutex<PadEncoder>>,
     /// seconds of silence of the source, for the silence text of the DLS
     pub silence: Arc<std::sync::atomic::AtomicU32>,
@@ -76,6 +78,7 @@ pub fn start(cfg: &Config, prev: &[OutputRt], w: &mut crate::runtime::Wiring, la
     for src in &cfg.sources {
         // what the playout pushes stays with the station
         let push: PushSlot = prev.iter().find(|o| o.source == src.id).map(|o| o.push.clone()).unwrap_or_default();
+        let upcoming: UpcomingSlot = prev.iter().find(|o| o.source == src.id).map(|o| o.upcoming.clone()).unwrap_or_default();
         let mut changed = false;
         for o in &src.outputs {
             // PAD only for outputs encoded here or answered over a PAD socket
@@ -135,6 +138,9 @@ pub fn start(cfg: &Config, prev: &[OutputRt], w: &mut crate::runtime::Wiring, la
             if matches!(src.now_playing, Some(dabforge_config::NowPlaying::Text)) {
                 prog.titles_from_text();
             }
+            // a first guess of the time from the playout to the air: the delay here and a second or
+            // two of the stream's way (measured on the first song that comes as said)
+            prog.upcoming(upcoming.clone(), src.delay_ms.unwrap_or(5000) as f32 / 1000.0 + 1.5);
             let status = prog.status.clone();
             let silence = prog.silence();
             let stop = Arc::new(AtomicBool::new(false));
@@ -165,6 +171,7 @@ pub fn start(cfg: &Config, prev: &[OutputRt], w: &mut crate::runtime::Wiring, la
                 pad_socket: o.pad_socket.clone(),
                 status,
                 push: push.clone(),
+                upcoming: upcoming.clone(),
                 pad,
                 silence,
                 made_of,

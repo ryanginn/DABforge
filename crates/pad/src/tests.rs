@@ -114,3 +114,81 @@ fn label_change_flips_toggle_and_goes_first() {
     run(&mut enc, &mut rx, 10);
     assert_eq!(rx.labels.last().unwrap().text, "two");
 }
+
+fn jpeg_body(size: usize, seed: u32) -> Vec<u8> {
+    let mut body = vec![0xFF, 0xD8, 0xFF, 0xE0];
+    body.extend((0..size as u32).map(|i| (i * 7 + i / 13 + seed) as u8));
+    body.extend_from_slice(&[0xFF, 0xD9]);
+    body
+}
+
+fn run_from(enc: &mut PadEncoder, rx: &mut Rx, t: &mut Instant, frames: usize) {
+    for _ in 0..frames {
+        rx.frame(&enc.next_pad(*t));
+        *t += Duration::from_millis(40);
+    }
+}
+
+#[test]
+fn a_held_slide_shows_only_once_released() {
+    for pad_len in [16, 40, 196] {
+        let (old, new) = (jpeg_body(3000, 1), jpeg_body(6000, 2));
+        let mut enc = PadEncoder::new(pad_len).unwrap();
+        let mut rx = Rx::new();
+        let mut t = Instant::now();
+        enc.set_label(song());
+        enc.send_slide(Slide::new(old.clone(), SlideParams::default()).unwrap());
+        run_from(&mut enc, &mut rx, &mut t, 3000);
+        assert!(rx.objects.iter().any(|o| o.body == old), "PAD {pad_len}: the first slide");
+        enc.hold_slide(Slide::new(new.clone(), SlideParams::default()).unwrap(), t);
+        assert_eq!(enc.held(), Some(false));
+        run_from(&mut enc, &mut rx, &mut t, 4000);
+        assert_eq!(enc.held(), Some(true), "PAD {pad_len}: all but the last segment went out");
+        assert!(!rx.objects.iter().any(|o| o.body == new), "PAD {pad_len}: shown before its time");
+        assert!(enc.slide_rate().is_some_and(|r| r > 0.0));
+        enc.release_held();
+        assert_eq!(enc.held(), None);
+        // the short last segment goes out in a few frames
+        run_from(&mut enc, &mut rx, &mut t, 30);
+        assert!(rx.objects.iter().any(|o| o.body == new), "PAD {pad_len}: not shown once released");
+    }
+}
+
+#[test]
+fn an_abandoned_slide_never_shows_and_the_one_on_air_goes_on() {
+    let (old, new) = (jpeg_body(3000, 1), jpeg_body(6000, 2));
+    let mut enc = PadEncoder::new(40).unwrap();
+    let mut rx = Rx::new();
+    let mut t = Instant::now();
+    enc.send_slide(Slide::new(old.clone(), SlideParams::default()).unwrap());
+    run_from(&mut enc, &mut rx, &mut t, 1000);
+    enc.hold_slide(Slide::new(new.clone(), SlideParams::default()).unwrap(), t);
+    run_from(&mut enc, &mut rx, &mut t, 100);
+    assert!(enc.abandon_held());
+    // a receiver tuned in now gets the slide on air, never the abandoned one
+    let mut late = Rx::new();
+    for _ in 0..3000 {
+        let pad = enc.next_pad(t);
+        rx.frame(&pad);
+        late.frame(&pad);
+        t += Duration::from_millis(40);
+    }
+    assert!(!rx.objects.iter().chain(late.objects.iter()).any(|o| o.body == new));
+    assert!(late.objects.iter().any(|o| o.body == old));
+}
+
+#[test]
+fn a_new_slide_drops_the_held_one() {
+    let (held, other) = (jpeg_body(6000, 2), jpeg_body(2000, 3));
+    let mut enc = PadEncoder::new(40).unwrap();
+    let mut rx = Rx::new();
+    let mut t = Instant::now();
+    enc.hold_slide(Slide::new(held.clone(), SlideParams::default()).unwrap(), t);
+    run_from(&mut enc, &mut rx, &mut t, 50);
+    enc.set_slide(Slide::new(other.clone(), SlideParams::default()));
+    assert_eq!(enc.held(), None);
+    assert!(!enc.release_held());
+    run_from(&mut enc, &mut rx, &mut t, 2000);
+    assert!(rx.objects.iter().any(|o| o.body == other));
+    assert!(!rx.objects.iter().any(|o| o.body == held));
+}
