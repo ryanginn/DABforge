@@ -181,7 +181,14 @@ systemctl stop dabforge >/dev/null 2>&1 || true
 install -m 0755 "$SRC/target/release/dabforge" "$DIR/dabforge.new" && mv -f "$DIR/dabforge.new" "$DIR/dabforge"
 install -m 0755 "$SRC/odr-dabmux/odr-dabmux" "$DIR/odr-dabmux.new" && mv -f "$DIR/odr-dabmux.new" "$DIR/odr-dabmux"
 # the update button of the web UI would put a release of another repository in its place
-printf 'built from %s (%s) on %s\n' "$REPO" "$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo local)" "$(date -u +%F)" > "$DIR/BUILT-FROM-SOURCE"
+# and the Version page of the web UI looks at the commits of that branch since this one
+if [ "$SRC" = "$BUILD/src" ]; then
+    FROM_REPO=$REPO; FROM_BRANCH=$BRANCH
+else
+    FROM_REPO=$(git -c safe.directory="*" -C "$SRC" remote get-url origin 2>/dev/null || echo "$REPO")
+    FROM_BRANCH=$(git -c safe.directory="*" -C "$SRC" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "$BRANCH")
+fi
+printf 'repo=%s\nbranch=%s\ncommit=%s\nbuilt=%s\n' "$FROM_REPO" "$FROM_BRANCH" "$(git -c safe.directory="*" -C "$SRC" rev-parse HEAD 2>/dev/null)" "$(date -u +%F)" > "$DIR/BUILT-FROM-SOURCE"
 chown -R $SVC:$SVC "$DATA"
 NEW=$("$DIR/dabforge" --version 2>/dev/null || echo DABforge)
 say "$NEW, $("$DIR/odr-dabmux" --version 2>/dev/null | head -1 || echo 'ODR-DabMux')"
